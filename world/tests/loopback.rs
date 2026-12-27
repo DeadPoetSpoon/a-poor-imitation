@@ -3,7 +3,7 @@ use base::{
     BasePlugin, MoveDirection, ObjectId, PROTOCOL_ID, WorldOverview,
     connection::{ClientIdentity, ClientKind},
     native::{self, NativeIdentity},
-    organism::{Memory, Torso},
+    organism::{HeadPose, Heart, LeftEye, LeftEyePose, Memory, RightEye, RightEyePose},
     protocol::*,
 };
 use bevy::{prelude::*, state::app::StatesPlugin};
@@ -135,13 +135,32 @@ fn entry_pause_visibility_reconnect_and_restart() {
     cli.world_mut().client_trigger(Control::Speed(0.5));
     wait(&mut cli, |v| v.paused && v.speed == 0.5);
     cli.world_mut().client_trigger(Control::Resume);
-    let entered = wait(&mut cli, |v| !v.paused && v.character.is_some());
+    let entered = wait(&mut cli, |v| {
+        !v.paused
+            && v.character
+                .as_ref()
+                .is_some_and(|p| !p.sight.surfaces.is_empty())
+    });
     let me = entered.character.unwrap();
     assert_eq!(me.id, ObjectId(6));
     assert_eq!(me.name, "River");
+    assert!(me.sight.awake);
+    assert!(me.sight.offsets().all(|p| p.z < 0.));
+    assert!(
+        me.impressions
+            .iter()
+            .any(|i| i.to_string().contains("person"))
+    );
+    assert_eq!(count::<base::PersonPosition>(&mut cli), 0);
+    assert_eq!(count::<base::organism::Vision>(&mut cli), 0);
     assert_eq!(count::<ObjectId>(&mut cli), 0);
     assert_eq!(count::<Memory>(&mut cli), 0);
-    assert_eq!(count::<Torso>(&mut cli), 0);
+    assert_eq!(count::<Heart>(&mut cli), 0);
+    assert_eq!(count::<LeftEye>(&mut cli), 0);
+    assert_eq!(count::<RightEye>(&mut cli), 0);
+    assert_eq!(count::<HeadPose>(&mut cli), 0);
+    assert_eq!(count::<LeftEyePose>(&mut cli), 0);
+    assert_eq!(count::<RightEyePose>(&mut cli), 0);
     assert_eq!(count::<WorldOverview>(&mut cli), 0);
     disconnect(cli);
     let mut obs = client(dir, ClientKind::Observer);
@@ -187,7 +206,12 @@ fn entry_pause_visibility_reconnect_and_restart() {
     let mut cli = client(dir, ClientKind::Console);
     let view = wait(&mut cli, |v| v.creator);
     assert!(view.character.is_none());
-    assert_eq!(count::<Torso>(&mut cli), 5);
+    assert_eq!(count::<Heart>(&mut cli), 5);
+    assert_eq!(count::<LeftEye>(&mut cli), 5);
+    assert_eq!(count::<RightEye>(&mut cli), 5);
+    assert_eq!(count::<HeadPose>(&mut cli), 5);
+    assert_eq!(count::<LeftEyePose>(&mut cli), 5);
+    assert_eq!(count::<RightEyePose>(&mut cli), 5);
     assert_eq!(count::<Memory>(&mut cli), 5);
     assert_eq!(count::<WorldOverview>(&mut cli), 1);
     disconnect(cli);
@@ -246,4 +270,70 @@ fn failed_startup_preserves_local_identity_files() {
         fs::read(dir.join("config/observer.pk8")).unwrap(),
         b"existing"
     );
+}
+
+#[test]
+fn first_person_visibility_turn_pause_and_rejoin() {
+    let tmp = tempfile::tempdir().unwrap();
+    connect_config(tmp.path());
+    let _server = launch(tmp.path());
+    let mut obs = client(tmp.path(), ClientKind::Observer);
+    wait(&mut obs, |v| v.paused);
+    obs.world_mut().client_trigger(Control::Enter(default()));
+    obs.world_mut().client_trigger(Control::Resume);
+    let front = wait(&mut obs, |v| {
+        v.character
+            .as_ref()
+            .is_some_and(|p| p.sight.surfaces.len() >= 2)
+    });
+    let me = front.character.unwrap();
+    let initial = me.sight.gaze;
+    assert!(!front.creator && me.sight.awake);
+    assert_eq!(count::<ObjectId>(&mut obs), 0);
+    assert_eq!(count::<base::PersonPosition>(&mut obs), 0);
+    let look = |app: &mut App, epoch: u64, delta: Vec2| {
+        app.world_mut().client_trigger(LookInput {
+            delta,
+            free: false,
+            epoch,
+        });
+    };
+    obs.world_mut().client_trigger(Control::Pause);
+    wait(&mut obs, |v| v.paused);
+    look(&mut obs, front.epoch, Vec2::X);
+    obs.world_mut().client_trigger(Control::Resume);
+    let epoch = wait(&mut obs, |v| v.epoch > front.epoch).epoch;
+    look(&mut obs, front.epoch, Vec2::X);
+    look(&mut obs, epoch, Vec2::new(f32::NAN, 0.));
+    let still = wait(&mut obs, |v| v.actual_speed > 0.);
+    assert_eq!(still.character.unwrap().sight.gaze, initial);
+    let mut console = client(tmp.path(), ClientKind::Console);
+    wait(&mut console, |v| v.character.is_some());
+    look(&mut console, epoch, Vec2::X);
+    console.world_mut().client_trigger(Control::Speed(1.5));
+    let checked = wait(&mut console, |v| v.speed == 1.5);
+    assert_eq!(checked.character.unwrap().sight.gaze, initial);
+    disconnect(console);
+    for _ in 0..2 {
+        look(&mut obs, epoch, Vec2::new(1.5, 0.));
+    }
+    let away = wait(&mut obs, |v| {
+        v.character
+            .as_ref()
+            .is_some_and(|p| (p.sight.gaze * Vec3::NEG_Z).z > 0.92 && p.sight.surfaces.is_empty())
+    });
+    assert!(away.character.unwrap().impressions.is_empty());
+    disconnect(obs);
+    let mut obs = client(tmp.path(), ClientKind::Observer);
+    let joined = wait(&mut obs, |v| v.character.is_some());
+    assert!(joined.character.unwrap().sight.surfaces.is_empty());
+    for _ in 0..2 {
+        look(&mut obs, epoch, Vec2::new(-1.5, 0.));
+    }
+    wait(&mut obs, |v| {
+        v.character
+            .as_ref()
+            .is_some_and(|p| !p.sight.surfaces.is_empty())
+    });
+    disconnect(obs);
 }

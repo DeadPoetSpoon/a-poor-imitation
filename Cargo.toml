@@ -7,3 +7,7 @@ bevy = { version = "0.19.1", default-features = false }
 bevy_replicon = { version = "0.41.1", default-features = false }
 bevy_replicon_renet2 = { version = "0.19.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
+
+# 双眼表面采样在每个模拟步运行。开发构建也要能以 64 Hz 调试六人场景。
+[profile.dev.package.world]
+opt-level = 2

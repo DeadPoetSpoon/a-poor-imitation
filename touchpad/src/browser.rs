@@ -248,6 +248,7 @@ fn update_connection(world: &mut World) {
             let mut dashboard = world.resource_mut::<Dashboard>();
             dashboard.reconnect = false;
             dashboard.humans.clear();
+            dashboard.glimpses.clear();
             dashboard.overview = WorldOverview::default();
             dashboard.selected = None;
             dashboard.fitted = false;
@@ -329,6 +330,7 @@ fn update_connection(world: &mut World) {
     } else if disconnected && matches!(phase, Phase::Connected | Phase::Connecting) {
         let mut dashboard = world.resource_mut::<Dashboard>();
         dashboard.humans.clear();
+        dashboard.glimpses.clear();
         dashboard.overview = default();
         dashboard.selected = None;
         dashboard.phase = Phase::Disconnected;

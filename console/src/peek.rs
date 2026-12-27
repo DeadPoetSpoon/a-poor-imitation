@@ -4,11 +4,7 @@ use std::{any::TypeId, fmt::Display};
 use base::{
     HumanStatus, ObjectId, PersonPosition,
     general::{GeneralKind, GeneralName},
-    organism::{
-        AutonomicRegulation, Breathing, Circulation, Consciousness, Fatigue, Feet, Hands, Head,
-        Hearing, Hydration, Interoception, LifeState, Locomotion, Memory, Metabolism,
-        Thermoregulation, Torso, Vision,
-    },
+    organism::*,
 };
 use bevy::{ecs::reflect::ReflectComponent, prelude::*};
 use bevy_replicon::shared::replication::rules::ReplicationRules;
@@ -53,7 +49,7 @@ pub(crate) fn peek(
         let circulation = human.get::<Circulation>();
         let life_state = human.get::<LifeState>();
         let consciousness = human.get::<Consciousness>();
-        let torso = human.get::<Torso>();
+        let heart = human.get::<Heart>();
         let memory = human.get::<Memory>();
 
         if !lines.is_empty() {
@@ -73,7 +69,7 @@ pub(crate) fn peek(
                 row("Life", life_state),
                 row("Awareness", consciousness),
                 row("Breathing", breathing),
-                row("Heart rate", torso.map(|t| t.heart.rate)),
+                row("Heart rate", heart.map(|h| h.rate)),
                 row("Blood O₂", circulation.map(|c| c.oxygen_saturation)),
                 row("Memory", memory),
             ]);
@@ -113,38 +109,43 @@ pub(crate) fn peek(
             }
         }
 
-        let head = human.get::<Head>();
-        let hands = human.get::<Hands>();
-        let feet = human.get::<Feet>();
         lines.extend([
             String::new(),
             "[Head]".into(),
-            row("Face", head.map(|h| &h.face)),
-            row("Left eye", head.map(|h| &h.eyes.left)),
-            row("Right eye", head.map(|h| &h.eyes.right)),
-            row("Left ear", head.map(|h| &h.ears.left)),
-            row("Right ear", head.map(|h| &h.ears.right)),
-            row("Nose", head.map(|h| &h.nose)),
-            row("Mouth", head.map(|h| &h.mouth)),
-            row("Hair", head.map(|h| &h.hair)),
+            row("Face", human.get::<Face>()),
+            row("Left eye", human.get::<LeftEye>()),
+            row("Right eye", human.get::<RightEye>()),
+            row("Left ear", human.get::<LeftEar>()),
+            row("Right ear", human.get::<RightEar>()),
+            row("Nose", human.get::<Nose>()),
+            row("Mouth", human.get::<Mouth>()),
+            row("Hair", human.get::<Hair>()),
             String::new(),
             "[Torso]".into(),
-            row("Heart", torso.map(|t| &t.heart)),
-            row("Left lung", torso.map(|t| &t.lungs.left)),
-            row("Right lung", torso.map(|t| &t.lungs.right)),
-            row("Stomach", torso.map(|t| &t.stomach)),
-            row("Liver", torso.map(|t| &t.liver)),
-            row("Left kidney", torso.map(|t| &t.kidneys.left)),
-            row("Right kidney", torso.map(|t| &t.kidneys.right)),
-            row("Intestines", torso.map(|t| &t.intestines)),
+            row("Heart", human.get::<Heart>()),
+            row("Left lung", human.get::<LeftLung>()),
+            row("Right lung", human.get::<RightLung>()),
+            row("Stomach", human.get::<Stomach>()),
+            row("Liver", human.get::<Liver>()),
+            row("Left kidney", human.get::<LeftKidney>()),
+            row("Right kidney", human.get::<RightKidney>()),
+            row("Intestines", human.get::<Intestines>()),
             String::new(),
             "[Hands]".into(),
-            row("Left", hands.map(|h| &h.left)),
-            row("Right", hands.map(|h| &h.right)),
+            row("Left", human.get::<LeftHand>()),
+            row("Right", human.get::<RightHand>()),
             String::new(),
             "[Feet]".into(),
-            row("Left", feet.map(|f| &f.left)),
-            row("Right", feet.map(|f| &f.right)),
+            row("Left", human.get::<LeftFoot>()),
+            row("Right", human.get::<RightFoot>()),
+        ]);
+        lines.extend([
+            String::new(),
+            "[Pose · quaternion xyzw]".into(),
+            row("Body", human.get::<BodyPose>().map(|p| p.rotation)),
+            row("Head", human.get::<HeadPose>().map(|p| p.rotation)),
+            row("Left eye", human.get::<LeftEyePose>().map(|p| p.rotation)),
+            row("Right eye", human.get::<RightEyePose>().map(|p| p.rotation)),
         ]);
         append_other(world, human, &mut lines);
     }
@@ -173,10 +174,30 @@ fn append_other(world: &World, human: EntityRef<'_>, lines: &mut Vec<String>) {
         TypeId::of::<Fatigue>(),
         TypeId::of::<LifeState>(),
         TypeId::of::<Consciousness>(),
-        TypeId::of::<Head>(),
-        TypeId::of::<Torso>(),
-        TypeId::of::<Hands>(),
-        TypeId::of::<Feet>(),
+        TypeId::of::<Face>(),
+        TypeId::of::<LeftEye>(),
+        TypeId::of::<RightEye>(),
+        TypeId::of::<LeftEar>(),
+        TypeId::of::<RightEar>(),
+        TypeId::of::<Nose>(),
+        TypeId::of::<Mouth>(),
+        TypeId::of::<Hair>(),
+        TypeId::of::<Heart>(),
+        TypeId::of::<LeftLung>(),
+        TypeId::of::<RightLung>(),
+        TypeId::of::<Stomach>(),
+        TypeId::of::<Liver>(),
+        TypeId::of::<LeftKidney>(),
+        TypeId::of::<RightKidney>(),
+        TypeId::of::<Intestines>(),
+        TypeId::of::<LeftHand>(),
+        TypeId::of::<RightHand>(),
+        TypeId::of::<LeftFoot>(),
+        TypeId::of::<RightFoot>(),
+        TypeId::of::<BodyPose>(),
+        TypeId::of::<HeadPose>(),
+        TypeId::of::<LeftEyePose>(),
+        TypeId::of::<RightEyePose>(),
     ];
     let registry = world.resource::<AppTypeRegistry>().read();
     let rules = world.resource::<ReplicationRules>();
@@ -218,7 +239,7 @@ mod tests {
     use super::*;
     use base::{
         BasePlugin, Human, WorldOverview,
-        organism::{MemoryEntry, MemoryTag, MetersPerSecond, Percent, Timestamp},
+        organism::{MemoryContent, MemoryEntry, MemoryTag, MetersPerSecond, Percent, Timestamp},
     };
     use bevy::state::app::StatesPlugin;
     use bevy_replicon::prelude::RepliconPlugins;
@@ -231,7 +252,7 @@ mod tests {
             .spawn((
                 Human::new(GeneralName("1".into()), GeneralKind(0)),
                 ObjectId(1),
-                PersonPosition(Vec2::new(-120.0, 0.0)),
+                PersonPosition(Vec3::new(-120.0, 0.0, 30.0)),
                 HumanStatus::default(),
             ))
             .id();
@@ -245,7 +266,7 @@ mod tests {
         let header = "Object #1
   Name         1
   Kind         0
-  Position     (-120.00, 0.00)
+  Position     (-120.00, 0.00, 30.00)
   Status       Idle
   Owner        Unassigned";
         assert_eq!(
@@ -314,7 +335,13 @@ mod tests {
 
 [Feet]
   Left         Health 100% · Length 0.26 m · Balance 100%
-  Right        Health 100% · Length 0.26 m · Balance 100%"
+  Right        Health 100% · Length 0.26 m · Balance 100%
+
+[Pose · quaternion xyzw]
+  Body         [0, 0, 0, 1]
+  Head         [0, 0, 0, 1]
+  Left eye     [0, 0, 0, 1]
+  Right eye    [0, 0, 0, 1]"
             )
         );
     }
@@ -374,8 +401,10 @@ mod tests {
             (3, MemoryTag::Location, 60.0, 135),
         ] {
             memory.remember(MemoryEntry {
-                target: ObjectId(target),
-                tag,
+                content: MemoryContent::Object {
+                    target: ObjectId(target),
+                    tag,
+                },
                 strength: Percent::new(strength),
                 timestamp: Timestamp(time),
             });
@@ -433,16 +462,32 @@ mod tests {
     }
 
     #[test]
+    fn missing_organ_does_not_hide_its_neighbors() {
+        let (mut app, entity) = app_with_human();
+        let world = app.world_mut();
+        world.entity_mut(entity).remove::<(LeftEye, Heart)>();
+        let full = peek(world, 1, PeekMode::Full).unwrap();
+        assert!(full.contains("Left eye     --\n  Right eye    Health 100%"));
+        assert!(full.contains("Heart        --\n  Left lung    Health 100%"));
+        assert!(
+            peek(world, 1, PeekMode::Summary)
+                .unwrap()
+                .contains("Heart rate   --")
+        );
+        assert!(!full.contains("[Other]"));
+    }
+
+    #[test]
     fn full_distinguishes_left_and_right_health() {
         let (mut app, entity) = app_with_human();
         let world = app.world_mut();
         let mut human = world.entity_mut(entity);
-        human.get_mut::<Head>().unwrap().eyes.right.condition = Percent::new(81.0);
-        human.get_mut::<Head>().unwrap().ears.left.condition = Percent::new(82.0);
-        human.get_mut::<Torso>().unwrap().lungs.left.condition = Percent::new(83.0);
-        human.get_mut::<Torso>().unwrap().kidneys.right.condition = Percent::new(84.0);
-        human.get_mut::<Hands>().unwrap().left.condition = Percent::new(85.0);
-        human.get_mut::<Feet>().unwrap().right.condition = Percent::new(86.0);
+        human.get_mut::<RightEye>().unwrap().condition = Percent::new(81.0);
+        human.get_mut::<LeftEar>().unwrap().condition = Percent::new(82.0);
+        human.get_mut::<LeftLung>().unwrap().condition = Percent::new(83.0);
+        human.get_mut::<RightKidney>().unwrap().condition = Percent::new(84.0);
+        human.get_mut::<LeftHand>().unwrap().condition = Percent::new(85.0);
+        human.get_mut::<RightFoot>().unwrap().condition = Percent::new(86.0);
         let full = peek(world, 1, PeekMode::Full).unwrap();
         for (side, health) in [
             ("Right eye", 81),

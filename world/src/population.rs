@@ -5,7 +5,11 @@ use crate::{
     session::{Player, Session, notify},
     simulation::{Clock, MoveIntent},
 };
-use base::{HumanStatus, ObjectId, PersonPosition, protocol::*};
+use base::{
+    HumanStatus, ObjectId, PersonPosition,
+    protocol::*,
+    scene::{ENTRY, PARTITION, Sight},
+};
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 use bevy_replicon_renet2::netcode::generate_random_bytes;
@@ -23,7 +27,7 @@ impl Plugin for PopulationPlugin {
 #[derive(Component)]
 pub struct PlayerCharacter {
     pub player: PlayerId,
-    pub origin: Vec2,
+    pub origin: Vec3,
 }
 
 #[derive(Resource, Default)]
@@ -37,18 +41,33 @@ impl Population {
         commands: &mut Commands,
         generator: &mut Generator,
         options: &Character,
-    ) -> (Entity, Vec2) {
+        player: bool,
+    ) -> (Entity, Vec3) {
         self.last_id = self
             .last_id
             .checked_add(1)
             .expect("object id space exhausted");
-        let (human, pos) = generator.generate(options);
+        let (mut human, mut pos) = generator.generate(options);
+        if player {
+            pos = ENTRY;
+            human.body.head.pose.rotation = Quat::from_rotation_x(crate::vision::REST_PITCH);
+        } else {
+            // 首排分散在视线两侧，保留种子决定的行内位置和朝向。
+            let index = self.last_id - 1;
+            let lane = [0., -1., 1., -2., 2.][(index % 5) as usize];
+            let yaw = std::f32::consts::PI + pos.x * 0.0015;
+            human.body.pose.rotation = Quat::from_rotation_y(yaw);
+            pos.x = lane * 146. + pos.x * 0.065;
+            pos.z = pos.z * 0.58 - (index / 5) as f32 * 320.;
+        }
         let entity = commands
             .spawn((
                 human,
                 ObjectId(self.last_id),
                 PersonPosition(pos),
                 HumanStatus::default(),
+                crate::vision::Tracking::default(),
+                Sight::default(),
                 Audience::Creator,
                 Replicated,
             ))
@@ -62,9 +81,10 @@ fn initialize(mut commands: Commands, mut population: ResMut<Population>, cfg: R
         .world
         .seed
         .unwrap_or_else(|| u64::from_le_bytes(generate_random_bytes()));
+    commands.spawn(PARTITION);
     let mut generator = Generator::new(seed);
     for _ in 0..cfg.world.initial_population {
-        population.spawn(&mut commands, &mut generator, &Character::default());
+        population.spawn(&mut commands, &mut generator, &Character::default(), false);
     }
     commands.insert_resource(generator);
     info!(
@@ -142,13 +162,14 @@ fn admit(
             continue;
         }
         if let Some(options) = p.pending.take() {
-            let (entity, origin) = population.spawn(&mut commands, &mut generator, &options);
+            let (entity, origin) = population.spawn(&mut commands, &mut generator, &options, true);
             commands.entity(entity).insert((
                 PlayerCharacter {
                     player: *id,
                     origin,
                 },
                 MoveIntent::default(),
+                crate::vision::LookIntent::default(),
             ));
             p.character = Some(entity);
         }

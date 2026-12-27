@@ -19,9 +19,4 @@ impl Default for Foot {
     }
 }
 
-#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
-#[reflect(Component)]
-pub struct Feet {
-    pub left: Foot,
-    pub right: Foot,
-}
+paired_organs!(Feet, LeftFoot, RightFoot, Foot);

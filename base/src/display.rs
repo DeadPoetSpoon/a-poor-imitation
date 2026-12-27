@@ -69,7 +69,7 @@ impl fmt::Display for ObjectId {
 
 impl fmt::Display for PersonPosition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "({:.2}, {:.2})", self.x, self.y)
+        write!(f, "({:.2}, {:.2}, {:.2})", self.x, self.y, self.z)
     }
 }
 
@@ -250,11 +250,14 @@ impl fmt::Display for Memory {
 
 impl fmt::Display for MemoryEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} · {} · Strength {} · Time {}",
-            self.target, self.tag, self.strength, self.timestamp
-        )
+        match &self.content {
+            MemoryContent::Object { target, tag } => write!(f, "{target} · {tag}")?,
+            MemoryContent::Episode(impression) => write!(f, "Episode · {impression}")?,
+            MemoryContent::Experience { description, .. } => {
+                write!(f, "Experience · {description}")?
+            }
+        }
+        write!(f, " · Strength {} · Time {}", self.strength, self.timestamp)
     }
 }
 

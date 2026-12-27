@@ -50,6 +50,7 @@ bounded_unit!(MetersPerSecond, 0.0, 1_000.0, 0.0, " m/s");
 bounded_unit!(Millimeters, 0.0, 10_000.0, 0.0, " mm");
 bounded_unit!(Newtons, 0.0, 10_000.0, 0.0, " N");
 bounded_unit!(Percent, 0.0, 100.0, 100.0, "%");
+bounded_unit!(Confidence, 0.0, 100.0, 0.0, "%");
 bounded_unit!(Degrees, 0.0, 360.0, 0.0, "°");
 bounded_unit!(MillimetersOfMercury, 0.0, 300.0, 0.0, " mmHg");
 

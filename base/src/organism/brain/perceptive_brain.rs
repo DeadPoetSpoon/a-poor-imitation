@@ -81,9 +81,23 @@ pub enum MemoryTag {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+pub enum MemoryContent {
+    Object {
+        target: ObjectId,
+        tag: MemoryTag,
+    },
+    /// 保留当时所见和当时的解释，不需要对应世界中的真实对象。
+    Episode(crate::protocol::Impression),
+    /// 有明确后果的亲身经历。线索只用于唤起当时经过。
+    Experience {
+        cue: super::Cue,
+        description: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
 pub struct MemoryEntry {
-    pub target: ObjectId,
-    pub tag: MemoryTag,
+    pub content: MemoryContent,
     pub strength: Percent,
     pub timestamp: Timestamp,
 }
@@ -111,7 +125,7 @@ impl Memory {
         }
         let capacity = usize::from(self.capacity);
         if self.entries.len() >= capacity {
-            self.entries.remove(0);
+            self.entries.drain(..=self.entries.len() - capacity);
         }
         self.entries.push(entry);
     }

@@ -8,8 +8,11 @@ use crate::{
     simulation::Clock,
 };
 use base::{
-    HumanStatus, ObjectId, PersonPosition, WorldOverview, connection::ClientKind,
-    general::GeneralName, organism::Interoception, protocol::*,
+    HumanStatus, ObjectId, PersonPosition, WorldOverview,
+    connection::ClientKind,
+    general::GeneralName,
+    organism::{Beliefs, Interoception, Percent, Recall},
+    protocol::*,
 };
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -50,7 +53,7 @@ fn overview(
     }
 }
 
-fn describe(s: &Interoception) -> Vec<String> {
+fn describe(s: &Interoception, fear: Percent) -> Vec<String> {
     [
         ("hungry", s.hunger),
         ("thirsty", s.thirst),
@@ -59,6 +62,7 @@ fn describe(s: &Interoception) -> Vec<String> {
         ("cold", s.cold),
         ("hot", s.heat),
         ("sleepy", s.sleepiness),
+        ("afraid", fear),
     ]
     .into_iter()
     .filter_map(|(label, level)| {
@@ -76,35 +80,54 @@ fn describe(s: &Interoception) -> Vec<String> {
     .collect()
 }
 
+#[derive(bevy::ecs::query::QueryData)]
+struct Perspective {
+    id: &'static ObjectId,
+    name: &'static GeneralName,
+    pos: &'static PersonPosition,
+    status: &'static HumanStatus,
+    senses: &'static Interoception,
+    actor: &'static PlayerCharacter,
+    beliefs: &'static Beliefs,
+    recall: &'static Recall,
+    sight: &'static base::scene::Sight,
+}
+
 fn view(
     cfg: Res<Config>,
     users: Res<Registry>,
     clock: Res<Clock>,
     mut players: Query<(&Player, &mut PlayerView)>,
-    people: Query<(
-        &ObjectId,
-        &GeneralName,
-        &PersonPosition,
-        &HumanStatus,
-        &Interoception,
-        &PlayerCharacter,
-    )>,
+    people: Query<Perspective>,
 ) {
     for (player, mut view) in &mut players {
         let creator = users.creator();
         let character = player
             .character
             .and_then(|entity| people.get(entity).ok())
-            .map(|(id, name, pos, status, senses, actor)| SelfView {
-                id: *id,
-                name: name.0.clone(),
-                position: if creator {
-                    pos.0
-                } else {
-                    ((pos.0 - actor.origin) / 10.).round() * 10.
-                },
-                moving: status.moving,
-                sensations: describe(senses),
+            .map(|person| {
+                let mut impressions = crate::cognition::impressions(person.beliefs);
+                impressions.extend(
+                    person
+                        .recall
+                        .reminders
+                        .iter()
+                        .cloned()
+                        .map(Impression::Reminder),
+                );
+                SelfView {
+                    id: *person.id,
+                    name: person.name.0.clone(),
+                    position: if creator {
+                        person.pos.0
+                    } else {
+                        ((person.pos.0 - person.actor.origin) / 10.).round() * 10.
+                    },
+                    sight: person.sight.clone(),
+                    moving: person.status.moving,
+                    sensations: describe(person.senses, person.recall.fear),
+                    impressions,
+                }
             });
         view.set_if_neq(PlayerView {
             world_name: cfg.world.name.clone(),

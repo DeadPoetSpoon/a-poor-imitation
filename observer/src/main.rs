@@ -1,5 +1,6 @@
 //! Observer 连接后按 Enter 主动入场。按 P 暂停或恢复，数字键调速，F2 申请配对。
 mod hud;
+mod view;
 
 use std::{
     net::{Ipv4Addr, Ipv6Addr, UdpSocket},
@@ -16,7 +17,6 @@ use base::{
     protocol::{self, Character, Control, Notice, PlayerView},
 };
 use bevy::{
-    color::palettes::css,
     prelude::*,
     winit::{UpdateMode::Continuous, WinitSettings},
 };
@@ -26,12 +26,6 @@ use bevy_replicon_renet2::{
     netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport},
     renet2::{ConnectionConfig, RenetClient},
 };
-
-/// 与生成顺序一一对应的展示颜色（纯客户端表现，不参与网络同步）。
-const COLORS: [Srgba; 3] = [css::GREEN, css::RED, css::BLUE];
-
-/// 方块大小（逻辑像素）。
-const SIZE: f32 = 50.0;
 
 #[derive(Resource)]
 struct ObserverIdentity(ClientIdentity);
@@ -93,7 +87,9 @@ fn main() -> Result<()> {
         .add_plugins((
             // DefaultPlugins 已含 LogPlugin，用 .set() 把日志配置换成 base 提供的版本
             // （窗口 + 渲染 + 输入 + LogPlugin + StatesPlugin 都在 DefaultPlugins 内）。
-            DefaultPlugins.set(log_plugin()),
+            DefaultPlugins
+                .set(log_plugin())
+                .set(ImagePlugin::default_nearest()),
             protocol::plugins(),
             RepliconRenetPlugins,
             BasePlugin,
@@ -107,7 +103,9 @@ fn main() -> Result<()> {
         .add_systems(Startup, connect_server)
         .add_systems(OnEnter(ClientState::Disconnected), clear_connection)
         .add_systems(Update, connect_server.run_if(retry_requested))
-        .add_systems(Startup, spawn_camera)
+        .init_resource::<view::Controls>()
+        .add_systems(Startup, view::setup)
+        .add_systems(Update, (view::controls, view::draw).chain())
         .add_systems(OnEnter(ClientState::Connected), || {
             info!("connected to server")
         })
@@ -117,7 +115,8 @@ fn main() -> Result<()> {
         .add_observer(human_removed)
         .add_systems(
             Update,
-            (send_input, draw_people, log_positions).run_if(in_state(ClientState::Connected)),
+            (send_input.after(view::controls), log_positions)
+                .run_if(in_state(ClientState::Connected)),
         )
         .run();
     Ok(())
@@ -186,11 +185,7 @@ fn connect_server(
     Ok(())
 }
 
-fn spawn_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
-}
-
-/// 复制到达：服务端生成 Human 时，客户端世界自动出现镜像实体。
+/// 只有创造身份会收到完整的 Human 镜像。普通身份通过 PlayerView 获取可见表面。
 ///
 /// 注意 `trigger.entity` 是**本地**实体 ID——服务端和客户端的实体 ID 不同，
 /// replicon 内部通过 `ServerEntityMap` 维护映射。
@@ -215,13 +210,14 @@ fn human_removed(trigger: On<Remove, HumanStatus>) {
 ///
 /// 每帧都发（包括零向量）：消息语义是“这是我**当前**的输入状态”，
 /// 而不是“请按这个方向动一下”。松开按键也要发 ZERO，
-/// 否则服务端的 `MoveIntent` 会一直保持旧方向，方块停不下来。
+/// 否则服务端的 `MoveIntent` 会一直保持旧方向，人物停不下来。
 /// 真实项目通常按固定频率（如 20Hz）采样发送以节省带宽。
 fn send_input(
     mut commands: Commands,
     input: Res<ButtonInput<KeyCode>>,
     view: Single<&PlayerView>,
     creation: Res<Creation>,
+    controls: Res<view::Controls>,
 ) {
     if input.just_pressed(KeyCode::Enter) && view.character.is_none() && !view.waiting {
         commands.client_trigger(Control::Enter(creation.0.clone()));
@@ -263,51 +259,13 @@ fn send_input(
         direction.x += 1.0;
     }
 
+    if controls.panning {
+        direction = Vec2::ZERO;
+    }
     commands.client_trigger(MoveDirection {
         direction: direction.normalize_or_zero(),
         epoch: view.epoch,
     });
-}
-
-/// 表现层：把同步过来的纯数据画成方块。
-///
-/// Gizmos 只需要一个相机即可绘制，不需要给实体插入任何渲染组件，
-/// 这样网络数据（base）与表现（observer）完全解耦。
-fn draw_people(
-    mut gizmos: Gizmos,
-    people: Query<&PersonPosition, With<HumanStatus>>,
-    view: Single<&PlayerView>,
-    mut camera: Single<&mut Transform, With<Camera2d>>,
-) {
-    if let Some(me) = &view.character {
-        camera.translation.x = me.position.x;
-        camera.translation.y = me.position.y;
-        gizmos.rect_2d(me.position, Vec2::splat(SIZE + 8.), css::GOLD);
-        if !view.creator {
-            gizmos.rect_2d(me.position, Vec2::splat(SIZE), css::GREEN);
-            // 以相对网格提供位移反馈，不暴露地图中未感知到的 NPC。
-            let origin = (me.position / 100.).round() * 100.;
-            for n in -12..=12 {
-                let offset = n as f32 * 100.;
-                let color = Color::srgb(0.22, 0.24, 0.27);
-                gizmos.line_2d(
-                    origin + Vec2::new(offset, -1200.),
-                    origin + Vec2::new(offset, 1200.),
-                    color,
-                );
-                gizmos.line_2d(
-                    origin + Vec2::new(-1200., offset),
-                    origin + Vec2::new(1200., offset),
-                    color,
-                );
-            }
-        }
-    }
-
-    for (index, position) in people.iter().enumerate() {
-        let color: Color = COLORS[index % COLORS.len()].into();
-        gizmos.rect_2d(position.0, Vec2::splat(SIZE), color);
-    }
 }
 
 type MovedHuman = (With<HumanStatus>, Changed<PersonPosition>);

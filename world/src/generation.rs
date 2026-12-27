@@ -22,7 +22,7 @@ impl Generator {
     pub fn new(seed: u64) -> Self {
         Self(fastrand::Rng::with_seed(seed))
     }
-    pub fn generate(&mut self, options: &Character) -> (Human, Vec2) {
+    pub fn generate(&mut self, options: &Character) -> (Human, Vec3) {
         let r = &mut self.0;
         // 固定采样顺序。自定义外貌只覆盖对应字段，不改变其他随机结果。
         let name = r
@@ -70,12 +70,12 @@ impl Generator {
         head.nose.sensitivity = unit!(Percent, 65, 100);
         head.mouth.condition = health!();
         head.mouth.jaw_force = unit!(Newtons, 300, 550);
-        for eye in [&mut head.eyes.left, &mut head.eyes.right] {
+        for eye in head.eyes.parts_mut() {
             eye.condition = health!();
             eye.acuity = unit!(Percent, 65, 100);
             eye.field_of_view = unit!(Degrees, 145, 170);
         }
-        for ear in [&mut head.ears.left, &mut head.ears.right] {
+        for ear in head.ears.parts_mut() {
             ear.condition = health!();
             ear.sensitivity = unit!(Percent, 75, 100);
             ear.minimum_frequency = unit!(Hertz, 20, 45);
@@ -93,22 +93,22 @@ impl Generator {
         torso.intestines.condition = health!();
         torso.intestines.length = unit!(Meters, 5, 8);
         torso.intestines.fullness = unit!(Percent, 0, 65);
-        for lung in [&mut torso.lungs.left, &mut torso.lungs.right] {
+        for lung in torso.lungs.parts_mut() {
             lung.condition = health!();
             lung.capacity = unit!(Milliliters, 2300, 3400);
             lung.gas_exchange_efficiency = health!();
         }
-        for kidney in [&mut torso.kidneys.left, &mut torso.kidneys.right] {
+        for kidney in torso.kidneys.parts_mut() {
             kidney.condition = health!();
             kidney.filtration_rate = unit!(MillilitersPerMinute, 50, 75);
         }
-        for hand in [&mut h.body.hands.left, &mut h.body.hands.right] {
+        for hand in h.body.hands.parts_mut() {
             hand.condition = health!();
             hand.grip_strength = unit!(Newtons, 200, 470);
             hand.dexterity = unit!(Percent, 65, 100);
         }
         let length = sample(0.22, 0.29);
-        for foot in [&mut h.body.feet.left, &mut h.body.feet.right] {
+        for foot in h.body.feet.parts_mut() {
             foot.condition = health!();
             foot.balance = unit!(Percent, 75, 100);
             foot.length = Meters::new(length + sample(-0.003, 0.003));
@@ -141,7 +141,7 @@ impl Generator {
         senses.hunger = unit!(Percent, 0, 65);
         senses.thirst = unit!(Percent, 0, 65);
         senses.sleepiness = unit!(Percent, 0, 45);
-        let position = Vec2::new(sample(-380., 380.), sample(-220., 220.));
+        let position = Vec3::new(sample(-380., 380.), 0., -sample(-220., 220.));
         (h, position)
     }
 }
@@ -149,6 +149,45 @@ impl Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn npc_and_player_start_with_common_knowledge_but_no_personal_history() {
+        let mut generator = Generator::new(17);
+        let (npc, _) = generator.generate(&default());
+        let (player, _) = generator.generate(&Character {
+            name: Some("River".into()),
+            ..default()
+        });
+        let a = &npc.brain.cognitive.knowledge;
+        let b = &player.brain.cognitive.knowledge;
+        assert_eq!(a, b);
+        for human in [&npc, &player] {
+            let mind = &human.brain.cognitive;
+            let innate = mind
+                .knowledge
+                .associations(&Cue::Stimulus(Stimulus::Motion));
+            assert_eq!(innate[0].source, KnowledgeSource::Innate);
+            let fruit = mind
+                .knowledge
+                .associations(&Cue::Pattern(Pattern::RoundFruitWithStem));
+            assert_eq!(fruit[0].source, KnowledgeSource::Initial);
+            assert_eq!(fruit[0].label, "apple");
+            assert_eq!(
+                mind.knowledge.associations(&Cue::Word("apple".into()))[0].label,
+                "apple"
+            );
+            assert!(
+                mind.knowledge
+                    .associations(&Cue::Voice("River".into()))
+                    .is_empty()
+            );
+            assert!(human.brain.perceptive.memory.entries.is_empty());
+            assert!(mind.recognition.0.is_empty());
+            assert!(mind.reasoning.0.is_empty());
+            assert!(mind.beliefs.current.is_empty() && mind.beliefs.history.is_empty());
+        }
+    }
+
     #[test]
     fn seeded_and_consistent() {
         let mut a = Generator::new(17);

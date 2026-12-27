@@ -30,14 +30,15 @@ fn spawn_hud(mut commands: Commands) {
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                top: px(12),
+                bottom: px(12),
                 left: px(12),
                 max_width: percent(100),
                 padding: UiRect::all(px(12)),
-                border_radius: BorderRadius::all(px(8)),
+                border: UiRect::all(px(2)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.025, 0.04, 0.06, 0.85)),
+            BorderColor::all(Color::srgb_u8(212, 190, 125)),
+            BackgroundColor(Color::srgba(0.075, 0.114, 0.178, 0.93)),
         ))
         .with_children(|parent| {
             parent.spawn((
@@ -50,7 +51,7 @@ fn spawn_hud(mut commands: Commands) {
 }
 
 fn update_hud(
-    diagnostics: Res<DiagnosticsStore>,
+    (mode, diagnostics): (Res<super::view::Controls>, Res<DiagnosticsStore>),
     state: Res<State<ClientState>>,
     client: Option<Res<RenetClient>>,
     native: Res<NativeIdentity>,
@@ -95,9 +96,66 @@ fn update_hud(
     } else {
         ""
     };
-    text.0 = format!(
-        "FPS: {fps} | Frame: {frame_time} ms | {:?} {}\n{network}\n{status}\nEnter: join | WASD: move | P: pause/resume\n1/2/3: 0.5x / 1x / 2x | F2: pair\n{message}",
-        state.get(),
-        native.address
-    );
+    let mut panel = if mode.diagnostics {
+        format!(
+            "FPS: {fps} | Frame: {frame_time} ms | {:?} {}\n{network}\n{status}\n1/2/3: speed | F2: pair",
+            state.get(),
+            native.address
+        )
+    } else if let Ok(view) = view.single() {
+        let note = if view.paused {
+            "PAUSED [P]"
+        } else {
+            "[P] Pause"
+        };
+        let camera = if mode.panning {
+            "MAP   WASD pan"
+        } else if view.waiting {
+            "WAITING   /   P to resume"
+        } else if view.character.is_none() {
+            "ENTER   /   Join world"
+        } else {
+            "WASD move   F3 info"
+        };
+        let extra = if view.creator { "   Tab camera" } else { "" };
+        let mut panel = format!("{note}    {camera}{extra}");
+        if !mode.panning {
+            panel.push_str("\nRMB / arrows look   Alt peek");
+        }
+        if let Some(me) = &view.character {
+            if !me.sight.awake {
+                panel.push_str("\nNo visual input");
+            }
+            for sensations in me.sensations.chunks(3) {
+                panel.push('\n');
+                panel.push_str(&sensations.join(", "));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for impression in &me.impressions {
+                use base::protocol::Impression;
+                let line = match impression {
+                    Impression::Unidentified(_) => continue,
+                    Impression::Thought { guess, .. } if guess == "person" => {
+                        "Is that someone?".to_string()
+                    }
+                    Impression::Thought { guess, .. } => format!("Could it be {guess}?"),
+                    Impression::Identified { label, .. } => label.clone(),
+                    Impression::Reminder(text) => text.clone(),
+                };
+                if seen.insert(line.clone()) {
+                    panel.push_str(&format!("\n{line}"));
+                    if seen.len() == 3 {
+                        break;
+                    }
+                }
+            }
+        }
+        panel
+    } else {
+        status
+    };
+    if !message.is_empty() && message != "Entry accepted" {
+        panel.push_str(&format!("\n{message}"));
+    }
+    text.0 = panel.replace('—', "-");
 }

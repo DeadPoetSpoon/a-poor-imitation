@@ -27,6 +27,7 @@ pub(crate) struct HumanView {
     id: u64,
     name: String,
     position: Vec2,
+    height: f32,
     status: HumanStatus,
 }
 
@@ -35,6 +36,7 @@ pub(crate) struct Dashboard {
     pub(crate) phase: Phase,
     pub(crate) message: String,
     pub(crate) humans: Vec<HumanView>,
+    pub(crate) glimpses: Vec<Vec3>,
     pub(crate) overview: WorldOverview,
     pub(crate) selected: Option<u64>,
     pub(crate) generation: u64,
@@ -50,6 +52,7 @@ impl Default for Dashboard {
             phase: Phase::Loading,
             message: "Loading connection configuration...".into(),
             humans: Vec::new(),
+            glimpses: Vec::new(),
             overview: WorldOverview::default(),
             selected: None,
             generation: 0,
@@ -114,10 +117,12 @@ impl MapView {
         self.center += anchor - self.world(screen);
     }
 
-    fn fit(&mut self, humans: &[HumanView]) {
-        let positions: Vec<_> = humans
+    fn fit(&mut self, dashboard: &Dashboard) {
+        let positions: Vec<_> = dashboard
+            .humans
             .iter()
             .map(|human| human.position)
+            .chain(dashboard.glimpses.iter().map(|g| Vec2::new(g.x, -g.z)))
             .filter(|position| position.is_finite())
             .collect();
         if positions.is_empty() || self.rect.width() < 1.0 || self.rect.height() < 1.0 {
@@ -390,7 +395,7 @@ fn handle_buttons(
             continue;
         }
         match action {
-            Action::Fit => map.fit(&dashboard.humans),
+            Action::Fit => map.fit(&dashboard),
             Action::ZoomIn => {
                 let center = map.rect.center();
                 map.zoom_at(1.25, center);
@@ -444,12 +449,14 @@ fn capture_world(
     if dashboard.phase != Phase::Connected || *state.get() != ClientState::Connected {
         return;
     }
+    dashboard.glimpses.clear();
     dashboard.humans = people
         .iter()
         .map(|(id, name, position, status)| HumanView {
             id: id.0,
             name: name.0.to_string(),
-            position: position.0,
+            position: Vec2::new(position.x, -position.z),
+            height: position.y,
             status: *status,
         })
         .collect();
@@ -457,10 +464,14 @@ fn capture_world(
         && !view.creator
         && let Some(me) = &view.character
     {
+        dashboard
+            .glimpses
+            .extend(me.sight.offsets().map(|d| me.position + d));
         dashboard.humans.push(HumanView {
             id: me.id.0,
             name: me.name.clone(),
-            position: me.position,
+            position: Vec2::new(me.position.x, -me.position.z),
+            height: me.position.y,
             status: HumanStatus {
                 moving: me.moving,
                 owner: None,
@@ -513,7 +524,7 @@ fn update_layout(
         && map.rect.width() > 1.0
         && map.rect.height() > 1.0
     {
-        map.fit(&dashboard.humans);
+        map.fit(&dashboard);
         dashboard.fitted = true;
     }
 }
@@ -735,7 +746,12 @@ fn sync_entities(
     }
 }
 
-fn draw_map(mut gizmos: Gizmos, map: Res<MapView>, dashboard: Res<Dashboard>) {
+fn draw_map(
+    mut gizmos: Gizmos,
+    map: Res<MapView>,
+    dashboard: Res<Dashboard>,
+    view: Query<&base::protocol::PlayerView>,
+) {
     if map.rect.width() <= 1.0 || map.rect.height() <= 1.0 {
         return;
     }
@@ -776,6 +792,21 @@ fn draw_map(mut gizmos: Gizmos, map: Res<MapView>, dashboard: Res<Dashboard>) {
     let origin = map.screen(Vec2::ZERO);
     if map.rect.contains(origin) {
         gizmos.cross_2d(map.canvas(origin), 8.0, MUTED);
+    }
+    if let Ok(view) = view.single()
+        && !view.creator
+        && let Some(me) = &view.character
+    {
+        // 只投影当前所见表面，不推算躯干中心，也不赋予可选择的世界 ID。
+        for offset in me.sight.offsets() {
+            let p = me.position + offset;
+            let at = map.screen(Vec2::new(p.x, -p.z));
+            if map.rect.inflate(-12.).contains(at) {
+                gizmos.circle_2d(map.canvas(at), 6., ACCENT);
+                let dy = (offset.y / 100.).clamp(-1., 1.) * 10.;
+                gizmos.line_2d(map.canvas(at), map.canvas(at) + Vec2::Y * dy, ACCENT);
+            }
+        }
     }
     for human in &dashboard.humans {
         if !human.position.is_finite() {
@@ -851,7 +882,7 @@ fn update_text(
                     )
                 } else {
                     format!(
-                        "{}  /  {}\nPosition  {:.1}, {:.1}\nOwner  {}",
+                        "{}  /  {}\nMap  {:.1}, {:.1} / Height {:.1} cm\nOwner  {}",
                         human.name,
                         if human.status.moving {
                             "MOVING"
@@ -860,6 +891,7 @@ fn update_text(
                         },
                         human.position.x,
                         human.position.y,
+                        human.height,
                         human
                             .status
                             .owner

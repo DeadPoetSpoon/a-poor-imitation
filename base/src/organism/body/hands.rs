@@ -19,9 +19,4 @@ impl Default for Hand {
     }
 }
 
-#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
-#[reflect(Component)]
-pub struct Hands {
-    pub left: Hand,
-    pub right: Hand,
-}
+paired_organs!(Hands, LeftHand, RightHand, Hand);

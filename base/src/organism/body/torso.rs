@@ -2,7 +2,8 @@ use crate::organism::units::*;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[reflect(Component)]
 pub struct Heart {
     pub condition: Percent,
     pub rate: BeatsPerMinute,
@@ -36,13 +37,10 @@ impl Default for Lung {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
-pub struct Lungs {
-    pub left: Lung,
-    pub right: Lung,
-}
+paired_organs!(Lungs, LeftLung, RightLung, Lung);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[reflect(Component)]
 pub struct Stomach {
     pub condition: Percent,
     pub capacity: Milliliters,
@@ -59,7 +57,8 @@ impl Default for Stomach {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
+#[reflect(Component)]
 pub struct Liver {
     pub condition: Percent,
     pub function: Percent,
@@ -80,13 +79,10 @@ impl Default for Kidney {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
-pub struct Kidneys {
-    pub left: Kidney,
-    pub right: Kidney,
-}
+paired_organs!(Kidneys, LeftKidney, RightKidney, Kidney);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
+#[reflect(Component)]
 pub struct Intestines {
     pub condition: Percent,
     pub length: Meters,
@@ -103,8 +99,7 @@ impl Default for Intestines {
     }
 }
 
-#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize, Reflect)]
-#[reflect(Component)]
+#[derive(Bundle, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Torso {
     pub heart: Heart,
     pub lungs: Lungs,

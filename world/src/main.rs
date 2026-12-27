@@ -1,4 +1,5 @@
 //! 从工作区根目录运行 cargo run -p world。仅从 config/world.toml 读取启动选项。
+mod cognition;
 mod config;
 mod credentials;
 mod generation;
@@ -8,6 +9,7 @@ mod population;
 mod session;
 mod simulation;
 mod sync;
+mod vision;
 
 use bevy::{prelude::*, state::app::StatesPlugin};
 use bevy_replicon_renet2::RepliconRenetPlugins;

@@ -37,6 +37,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn body_bundles_expand_into_independent_components_on_one_entity() {
+        let mut world = World::new();
+        // 只统计实际生成的实体，排除分配器预留的索引。
+        let initial_count = world.entity_count();
+        let id = world.spawn(Body::default()).id();
+        let entity = world.entity(id);
+        assert_eq!(entity.archetype().iter_components().count(), 24);
+        assert_eq!(world.entity_count(), initial_count + 1);
+        assert!(entity.contains::<LeftEye>() && entity.contains::<RightEye>());
+        assert!(entity.contains::<LeftEar>() && entity.contains::<RightEar>());
+        assert!(entity.contains::<LeftLung>() && entity.contains::<RightLung>());
+        assert!(entity.contains::<LeftKidney>() && entity.contains::<RightKidney>());
+        assert!(entity.contains::<LeftHand>() && entity.contains::<RightHand>());
+        assert!(entity.contains::<LeftFoot>() && entity.contains::<RightFoot>());
+        world.entity_mut(id).remove::<LeftEye>();
+        assert!(world.get::<LeftEye>(id).is_none());
+        assert!(world.get::<RightEye>(id).is_some());
+        assert!(world.get::<Face>(id).is_some());
+        world.entity_mut(id).remove::<Torso>();
+        assert!(world.get::<Heart>(id).is_none());
+        assert!(world.get::<LeftLung>(id).is_none());
+        assert!(world.get::<RightEye>(id).is_some());
+    }
+
+    #[test]
+    fn eye_motion_does_not_dirty_organs_or_other_poses() {
+        let mut world = World::new();
+        let id = world.spawn(Body::default()).id();
+        world.clear_trackers();
+        world.get_mut::<LeftEyePose>(id).unwrap().rotation = Quat::from_rotation_x(0.1);
+        let entity = world.entity(id);
+        assert!(entity.get_ref::<LeftEyePose>().unwrap().is_changed());
+        assert!(!entity.get_ref::<RightEyePose>().unwrap().is_changed());
+        assert!(!entity.get_ref::<HeadPose>().unwrap().is_changed());
+        assert!(!entity.get_ref::<LeftEye>().unwrap().is_changed());
+        assert!(!entity.get_ref::<RightEye>().unwrap().is_changed());
+        assert!(!entity.get_ref::<Heart>().unwrap().is_changed());
+    }
+
+    #[test]
     fn ears_preserve_independent_health_in_head_snapshots() {
         let mut human = Human::new(GeneralName("1".into()), GeneralKind(0));
         human.body.head.ears.left.condition = Percent::new(65.0);
@@ -68,11 +108,11 @@ mod tests {
         let decoded: (Head, Torso, Hands, Feet) = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, parts);
         let (head, torso, hands, feet) = decoded;
-        assert_eq!(head.eyes.right, Eye::default());
-        assert_eq!(torso.lungs.left, Lung::default());
-        assert_eq!(torso.kidneys.right, Kidney::default());
-        assert_eq!(hands.left, Hand::default());
-        assert_eq!(feet.right, Foot::default());
+        assert_eq!(head.eyes.right, RightEye::default());
+        assert_eq!(torso.lungs.left, LeftLung::default());
+        assert_eq!(torso.kidneys.right, RightKidney::default());
+        assert_eq!(hands.left, LeftHand::default());
+        assert_eq!(feet.right, RightFoot::default());
     }
 
     #[test]
@@ -80,7 +120,7 @@ mod tests {
         let mut world = World::new();
         let id = world.spawn(Physiology::default()).id();
         let mut entity = world.entity_mut(id);
-        assert!(!entity.contains::<Torso>());
+        assert!(!entity.contains::<Heart>());
         assert!(!entity.contains::<Breathing>());
         assert_eq!(entity.get::<LifeState>(), Some(&LifeState::Alive));
         assert_eq!(entity.get::<Consciousness>(), Some(&Consciousness::Awake));

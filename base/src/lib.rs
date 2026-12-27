@@ -13,6 +13,7 @@ pub mod general;
 pub mod native;
 pub mod organism;
 pub mod protocol;
+pub mod scene;
 
 pub use organism::Human;
 
@@ -27,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 /// 协议版本号。客户端与服务端不一致时 netcode 会拒绝连接。
 /// 修改网络类型（增删组件/消息）后应当变更它。
-pub const PROTOCOL_ID: u64 = 8;
+pub const PROTOCOL_ID: u64 = 12;
 
 /// 服务端监听端口（仅本机教学示例用）。
 pub const PORT: u16 = 5000;
@@ -80,10 +81,30 @@ impl Plugin for BasePlugin {
             .replicate::<Hearing>()
             .replicate::<Interoception>()
             .replicate::<Memory>()
-            .replicate::<Head>()
-            .replicate::<Torso>()
-            .replicate::<Hands>()
-            .replicate::<Feet>()
+            .replicate::<Face>()
+            .replicate::<LeftEye>()
+            .replicate::<RightEye>()
+            .replicate::<LeftEar>()
+            .replicate::<RightEar>()
+            .replicate::<Nose>()
+            .replicate::<Mouth>()
+            .replicate::<Hair>()
+            .replicate::<Heart>()
+            .replicate::<LeftLung>()
+            .replicate::<RightLung>()
+            .replicate::<Stomach>()
+            .replicate::<Liver>()
+            .replicate::<LeftKidney>()
+            .replicate::<RightKidney>()
+            .replicate::<Intestines>()
+            .replicate::<LeftHand>()
+            .replicate::<RightHand>()
+            .replicate::<LeftFoot>()
+            .replicate::<RightFoot>()
+            .replicate::<BodyPose>()
+            .replicate::<HeadPose>()
+            .replicate::<LeftEyePose>()
+            .replicate::<RightEyePose>()
             .replicate::<Circulation>()
             .replicate::<Metabolism>()
             .replicate::<Hydration>()
@@ -126,6 +147,11 @@ impl Plugin for BasePlugin {
             .register_type::<Interoception>()
             .register_type::<Memory>()
             .register_type::<MemoryEntry>()
+            .register_type::<MemoryContent>()
+            .register_type::<Cue>()
+            .register_type::<Pattern>()
+            .register_type::<Stimulus>()
+            .register_type::<protocol::Impression>()
             .register_type::<PerceivedSound>()
             .register_type::<MemoryTag>()
             .register_type::<Destination>()
@@ -133,27 +159,35 @@ impl Plugin for BasePlugin {
             .register_type::<Face>()
             .register_type::<Expression>()
             .register_type::<Eye>()
-            .register_type::<Eyes>()
             .register_type::<Ear>()
-            .register_type::<Ears>()
             .register_type::<Nose>()
             .register_type::<Mouth>()
             .register_type::<Hair>()
             .register_type::<HairColor>()
-            .register_type::<Head>()
             .register_type::<Heart>()
             .register_type::<Lung>()
-            .register_type::<Lungs>()
             .register_type::<Stomach>()
             .register_type::<Liver>()
             .register_type::<Kidney>()
-            .register_type::<Kidneys>()
             .register_type::<Intestines>()
-            .register_type::<Torso>()
             .register_type::<Hand>()
-            .register_type::<Hands>()
             .register_type::<Foot>()
-            .register_type::<Feet>()
+            .register_type::<LeftEye>()
+            .register_type::<RightEye>()
+            .register_type::<LeftEar>()
+            .register_type::<RightEar>()
+            .register_type::<LeftLung>()
+            .register_type::<RightLung>()
+            .register_type::<LeftKidney>()
+            .register_type::<RightKidney>()
+            .register_type::<LeftHand>()
+            .register_type::<RightHand>()
+            .register_type::<LeftFoot>()
+            .register_type::<RightFoot>()
+            .register_type::<BodyPose>()
+            .register_type::<HeadPose>()
+            .register_type::<LeftEyePose>()
+            .register_type::<RightEyePose>()
             .register_type::<Circulation>()
             .register_type::<Metabolism>()
             .register_type::<Hydration>()
@@ -168,13 +202,13 @@ impl Plugin for BasePlugin {
     }
 }
 
-/// "人"的位置：高频变化的数据单独拆成一个组件。
+/// 脚底三维坐标，单位厘米。+Y 朝上，正前方为 -Z。
 ///
 /// 拆分的原因：replicon 按"组件"为单位做增量复制，
 /// 位置每帧都变、名字几乎不变。拆开后同步的数据量更小。
 #[derive(Component, Deref, DerefMut, Serialize, Deserialize, Debug, Default, Reflect)]
 #[reflect(Component)]
-pub struct PersonPosition(pub Vec2);
+pub struct PersonPosition(pub Vec3);
 
 /// 客户端 -> 服务端的移动输入。
 ///
@@ -228,7 +262,7 @@ mod tests {
     use std::any::TypeId;
 
     #[test]
-    fn base_registers_observable_types_without_registering_decisions() {
+    fn base_registers_observable_types_but_keeps_cognition_and_decisions_private() {
         let mut app = App::new();
         app.add_plugins((StatesPlugin, RepliconPlugins, BasePlugin));
 
@@ -239,24 +273,35 @@ mod tests {
         let registry = app.world().resource::<AppTypeRegistry>().read();
         assert!(registry.get(TypeId::of::<Breathing>()).is_some());
         assert!(registry.get(TypeId::of::<Memory>()).is_some());
-        assert!(registry.get(TypeId::of::<Head>()).is_some());
+        assert!(registry.get(TypeId::of::<HeadPose>()).is_some());
         assert!(registry.get(TypeId::of::<Ear>()).is_some());
-        assert!(registry.get(TypeId::of::<Ears>()).is_some());
+        assert!(registry.get(TypeId::of::<LeftEar>()).is_some());
         assert!(registry.get(TypeId::of::<Eye>()).is_some());
         assert!(registry.get(TypeId::of::<Lung>()).is_some());
         assert!(registry.get(TypeId::of::<Kidney>()).is_some());
 
         let world = app.world();
         let rules = world.resource::<ReplicationRules>();
-        let decision_id = world.component_id::<Decision>().unwrap();
+        let private = [
+            world.component_id::<Decision>().unwrap(),
+            world.component_id::<Recognition>().unwrap(),
+            world.component_id::<Knowledge>().unwrap(),
+            world.component_id::<Reasoning>().unwrap(),
+            world.component_id::<Beliefs>().unwrap(),
+            world.component_id::<Learning>().unwrap(),
+            world.component_id::<Recall>().unwrap(),
+            world.component_id::<EmotionalMemory>().unwrap(),
+        ];
         let human = world.entity(entity);
-        assert!(human.contains::<Decision>());
+        for id in private {
+            assert!(human.contains_id(id));
+        }
         for id in human.archetype().iter_components() {
             let info = world.components().get_info(id).unwrap();
             let replicated = rules
                 .iter()
                 .any(|rule| rule.components.iter().any(|component| component.id == id));
-            assert_eq!(replicated, id != decision_id, "{}", info.name());
+            assert_eq!(replicated, !private.contains(&id), "{}", info.name());
             if replicated {
                 assert!(
                     registry.get(info.type_id().unwrap()).is_some(),
