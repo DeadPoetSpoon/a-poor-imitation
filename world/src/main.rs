@@ -19,9 +19,8 @@ use base::{
     BasePlugin, Human, HumanId, HumanStatus, MoveDirection, PORT, PROTOCOL_ID, PersonPosition,
     TouchpadConnection, WorldOverview,
     connection::{ClientIdentity, ClientKind},
-    general::{Bounded, GeneralKind, GeneralName},
+    general::{GeneralKind, GeneralName},
     log_plugin,
-    organism::behavioral_brain::{Breathing, Movement},
 };
 use bevy::{prelude::*, state::app::StatesPlugin};
 use bevy_replicon::prelude::*;
@@ -237,19 +236,14 @@ fn start_server(
 
 /// 生成 3 个 Human 实体（此时无人认领）。
 ///
-/// Human Bundle 保持原定义，位置、监控数据和复制标记在生成时额外添加。
+/// Human 构造脑、躯体和生理组件，位置、监控数据和复制标记在生成时额外添加。
 fn spawn_people(mut commands: Commands) {
     const STARTS: [Vec2; 3] = [Vec2::new(-120.0, 0.0), Vec2::ZERO, Vec2::new(120.0, 0.0)];
 
     for (index, position) in STARTS.into_iter().enumerate() {
         let name = index + 1;
         commands.spawn((
-            Human {
-                name: GeneralName(name),
-                kind: GeneralKind(0),
-                breathing: Breathing::new(Bounded::new(0, 0, u8::MAX), Bounded::new(0, 0, u8::MAX)),
-                movement: Movement::default(),
-            },
+            Human::new(GeneralName(name), GeneralKind(0)),
             PersonPosition(position),
             HumanId(index as u64 + 1),
             HumanStatus::default(),

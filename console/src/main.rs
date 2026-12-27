@@ -1,5 +1,6 @@
 mod command;
 mod network;
+mod peek;
 
 use std::{
     io::{self, IsTerminal, Write},

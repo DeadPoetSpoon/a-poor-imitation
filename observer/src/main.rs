@@ -1,7 +1,7 @@
 //! `observer` 是客户端（带窗口的观察进程）：
 //!
 //! 1. `DefaultPlugins`（启用 bevy 的 `2d` / `ui` feature）提供窗口、渲染、输入、UI 和日志。
-//! 2. 连接 world 后，replicon 自动镜像 Human Bundle 的组件及 `PersonPosition`。
+//! 2. 连接 world 后，replicon 镜像 Human 中已注册复制的组件及 `PersonPosition`，决策意图留在服务端。
 //! 3. 每帧读取 WASD 按键 -> `client_trigger(MoveDirection)` 发给服务端。
 //! 4. 用 Gizmos 把每个 Human 画成彩色方块（纯表现层，不给实体加渲染组件）。
 //! 5. 左上角诊断面板显示帧率、网络状态和当前角色信息。

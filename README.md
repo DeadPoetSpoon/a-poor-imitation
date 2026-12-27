@@ -16,16 +16,33 @@
 | `touchpad` | 监控面板 | 浏览器 WASM | WebTransport 连接、地图与监控数据、鼠标与触摸导航 |
 | `console` | 字符控制台 | 终端 REPL | 手动连接 world，通过 `peek` 检查 Human 的同步组件；不领取人物 |
 
-当前人物模型使用 `base::organism::Human` Bundle，包含 `GeneralName(usize)`、
-`GeneralKind(usize)`、`Breathing` 和 `Movement`。网络逐个复制这些组件；
-`PersonPosition`、`HumanId`、`HumanStatus` 和 `Replicated` 在生成时额外添加。
-示例人物的名字编号为 1、2、3，种类编号为 0；呼吸参数暂以 0 初始化，范围为
-`0..=u8::MAX`，移动组件的目标和速度意图均为空，WASD 仍使用原有输入缓冲控制位置。
-协议版本已更新为 3，world、observer、touchpad 和 console 需要一起重新构建。
+## 人物数据模型
+
+`Human::new(GeneralName(1), GeneralKind(0))` 用嵌套 Bundle 创建一个人物。Bevy 将各层展开到同一个实体，
+因此系统可以直接查询 `&Circulation`、`&Head` 或 `&Breathing`。网络按组件分别同步。
+`PersonPosition`、`HumanId`、`HumanStatus` 和 `Replicated` 由 world 在生成时额外添加。
+
+| 层次 | 保存的内容 | 构造时的访问示例 |
+|---|---|---|
+| 行为脑 | 呼吸频率、潮气量、呼吸阶段、运动状态和自主调节 | `human.brain.behavioral.breathing.phase` |
+| 感知脑 | 已看见的目标、听到的声音、内感受和记忆 | `human.brain.perceptive.interoception.thirst` |
+| 决策脑 | 移动目标、速度意图、屏息意图和注意目标，仅服务端持有 | `human.brain.decision.intent.destination` |
+| 躯体 | 器官的健康度、物理能力与局部功能 | `human.body.torso.heart.rate` |
+| 生理 | 跨器官的循环、代谢、水分、体温、疲劳、生命状态与意识状态 | `human.physiology.circulation.oxygen_saturation` |
+
+`Physiology` 包含七个可独立查询的组件。血压和血氧统一归 `Circulation`，实际心率和每搏输出量归心脏。
+`Metabolism` 记录能量储备、消耗功率和血糖，`Hydration` 记录体水量和血钠，`Thermoregulation` 记录核心与目标体温。
+`Fatigue` 分开记录身体与精神疲劳。`LifeState` 和 `Consciousness` 独立，允许人物活着但处于睡眠或昏迷状态。
+
+眼、耳、肺、肾、手、脚都用 `left` 和 `right` 保存两侧状态。每只耳朵保存灵敏度和频率范围，
+`Hearing` 保存实际感知的声音。默认人物清醒、静息，呼吸 12 次/分，潮气量 500 mL，心率 72 次/分，
+血氧 98%。这些是示例初始值，尚无自动生理、感知和决策系统。WASD 继续使用独立输入缓冲控制位置。
+
+协议版本已更新为 7，world、observer、touchpad 和 console 需要一起重新构建。
 下文涉及旧 `Person { name: String }` 的教学片段和日志展示的是原先模型。
 
 运行 `cargo run -p console` 后输入 `connect`，使用默认用户 `spoon` 连接
-`127.0.0.1:5000`，再输入 `peek 1` 检查人物全部同步组件。
+`127.0.0.1:5000`，再输入 `peek 1` 查看人物概况，或用 `peek 1 --full` 查看生理、脑和躯体的同步详情。
 也支持 `connect alice@192.168.1.10:5000`；命令及默认省略规则见
 [console/README.md](console/README.md)。所有客户端均向 world 传递用户名，
 observer 使用 `--username` 参数，touchpad 使用 URL 的 `username` 参数，默认均为 `spoon`。
@@ -374,7 +391,7 @@ INFO observer: person `Alice` arrived as local entity 308v0
 
 1. **无应用层鉴权**：`ServerAuthentication::Unsecure`，observer 的 `client_id`
    用时间戳生成，可伪造。WebTransport 有 TLS 和证书固定，但没有用户鉴权。
-2. **部分硬编码**：玩家端口 `5000`、`PROTOCOL_ID = 1`、人数 10 固定。
+2. **部分硬编码**：玩家端口 `5000`、`PROTOCOL_ID = 7`、人数 10 固定。
    world 的绑定 IP、公布 IP 和 WebTransport 端口已支持命令行配置。
 3. **输入通道选择欠妥**：高频输入用了 `Channel::Ordered`（可靠有序），
    丢包时会队头阻塞。`Unordered` 仍然可靠；想丢弃过期输入应使用 `Channel::Unreliable`。

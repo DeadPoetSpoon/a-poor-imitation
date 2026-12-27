@@ -7,7 +7,7 @@ use base::{
 
 pub const HELP: &str = "Commands:
   connect [USERNAME][@IP[:PORT]]  Connect (default: spoon@127.0.0.1:5000)
-  peek GENERAL_NAME             Show all synchronized Human components
+  peek GENERAL_NAME [--full]    Show a Human summary or all synchronized details
   disconnect                    Close the current connection
   help                          Show this help
   exit                          Close the connection and exit
@@ -18,12 +18,19 @@ Examples:
   connect alice@192.168.1.10
   connect alice@192.168.1.10:5000
   connect alice@[::1]:5000
-  peek 1";
+  peek 1
+  peek 1 --full";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeekMode {
+    Summary,
+    Full,
+}
 
 #[derive(Debug)]
 pub enum Command {
     Connect(ConnectionTarget),
-    Peek(usize),
+    Peek { name: usize, mode: PeekMode },
     Disconnect,
     Help,
     Exit,
@@ -47,20 +54,25 @@ pub fn parse(line: &str) -> Result<Option<Command>, String> {
         return Ok(None);
     };
     let argument = words.next();
+    if name == "peek" {
+        let (value, mode) = match (argument, words.next(), words.next()) {
+            (Some(value), None, None) => (value, PeekMode::Summary),
+            (Some(value), Some("--full"), None) => (value, PeekMode::Full),
+            _ => return Err("Usage: peek GENERAL_NAME [--full]".into()),
+        };
+        let name = value
+            .parse()
+            .map_err(|_| "GeneralName must be a nonnegative integer (example: peek 1)")?;
+        return Ok(Some(Command::Peek { name, mode }));
+    }
     if words.next().is_some() {
         return Err("Too many arguments. Type help for command syntax.".into());
     }
     let command = match (name, argument) {
         ("connect", argument) => Command::Connect(parse_target(argument.unwrap_or(""))?),
-        ("peek", Some(value)) => Command::Peek(
-            value
-                .parse()
-                .map_err(|_| "GeneralName must be a nonnegative integer (example: peek 1)")?,
-        ),
         ("disconnect", None) => Command::Disconnect,
         ("help", None) => Command::Help,
         ("exit", None) => Command::Exit,
-        ("peek", None) => return Err("Usage: peek GENERAL_NAME".into()),
         ("disconnect" | "help" | "exit", Some(_)) => {
             return Err(format!("{name} does not accept arguments"));
         }
@@ -121,4 +133,34 @@ fn parse_address(endpoint: &str) -> Result<SocketAddr, String> {
         }
     }
     Err("Invalid address. Use IP[:PORT], or [IPv6][:PORT]".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peek_defaults_to_summary_and_accepts_only_a_trailing_full_flag() {
+        for (line, expected) in [
+            ("peek 1", PeekMode::Summary),
+            ("peek 1 --full", PeekMode::Full),
+        ] {
+            let Some(Command::Peek { name: 1, mode }) = parse(line).unwrap() else {
+                panic!("invalid parse for {line}");
+            };
+            assert_eq!(mode, expected);
+        }
+        for line in [
+            "peek",
+            "peek -1",
+            "peek --full",
+            "peek --full 1",
+            "peek 1 --raw",
+            "peek 1 --full --full",
+            "peek 1 --full extra",
+            "connect user --full",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
+    }
 }

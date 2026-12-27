@@ -9,3 +9,6 @@ docs/public
 /touchpad/connection.json
 /touchpad/connection.json.*
 /touchpad/certs
+
+# Local development handbook
+/dev/

@@ -9,7 +9,7 @@ Dashboards never claim a human or send movement input.
 Connections identify their username to world (default `spoon`). Override it with
 the URL query, for example `https://localhost:8080/?username=alice`.
 Usernames identify sessions and do not provide password authentication.
-Protocol version 3 requires rebuilding world and all clients together.
+Protocol version 7 requires rebuilding world and all clients together.
 
 ## Local development
 
@@ -122,7 +122,7 @@ tailscale serve --https=443 off
 
 World atomically generates `touchpad/connection.json` when WebTransport is
 enabled. It contains the advertised IP/port, certificate hash, socket index `1`,
-and protocol version `1`. Only public connection information is written.
+and protocol version `7`. Only public connection information is written.
 
 CLI options:
 

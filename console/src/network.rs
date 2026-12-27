@@ -4,10 +4,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use base::{BasePlugin, HumanId, PROTOCOL_ID, WorldOverview, general::GeneralName};
-use bevy::{app::ScheduleRunnerPlugin, ecs::reflect::ReflectComponent, prelude::*};
+use base::{BasePlugin, PROTOCOL_ID, WorldOverview};
+use bevy::{app::ScheduleRunnerPlugin, prelude::*};
 use bevy_replicon::prelude::*;
-use bevy_replicon::shared::replication::rules::ReplicationRules;
 use bevy_replicon_renet2::{
     RenetChannelsExt, RepliconRenetPlugins,
     netcode::{
@@ -18,6 +17,7 @@ use bevy_replicon_renet2::{
 };
 
 use crate::command::{Command, ConnectionTarget, HELP};
+use crate::peek::peek;
 
 pub enum Request {
     Execute(Command, mpsc::Sender<Reply>),
@@ -111,11 +111,11 @@ fn update_console(world: &mut World) {
                     Err(error) => respond(world, sender, Err(error)),
                 }
             }
-            Command::Peek(name) => {
+            Command::Peek { name, mode } => {
                 let output = if world.resource::<Session>().target.is_none() {
                     Err("Not connected. Run connect first.".into())
                 } else {
-                    peek(world, name)
+                    peek(world, name, mode)
                 };
                 respond(world, sender, output);
             }
@@ -260,61 +260,4 @@ fn close_connection(world: &mut World) {
     }
     world.resource_mut::<Session>().target = None;
     world.resource_mut::<Session>().transport_error = None;
-}
-
-fn peek(world: &mut World, name: usize) -> Result<String, String> {
-    let mut humans: Vec<_> = world
-        .query::<(Entity, &GeneralName, &HumanId)>()
-        .iter(world)
-        .filter(|(_, general_name, _)| general_name.0 == name)
-        .map(|(entity, _, id)| (id.0, entity))
-        .collect();
-    humans.sort_by_key(|(id, entity)| (*id, *entity));
-    if humans.is_empty() {
-        return Err(format!("No Human with GeneralName {name}."));
-    }
-    let registry = world.resource::<AppTypeRegistry>().read();
-    let rules = world.resource::<ReplicationRules>();
-    let mut output = String::new();
-    for (id, entity) in humans {
-        output.push_str(&format!("Human {id} (GeneralName {name})\n"));
-        let entity = world.entity(entity);
-        let mut components = Vec::new();
-        for component_id in entity.archetype().iter_components() {
-            if !rules.iter().any(|rule| {
-                rule.components
-                    .iter()
-                    .any(|component| component.id == component_id)
-            }) {
-                continue;
-            }
-            let Some(info) = world.components().get_info(component_id) else {
-                continue;
-            };
-            let full_name = info.name().to_string();
-            let component_name = full_name
-                .rsplit("::")
-                .next()
-                .unwrap_or(&full_name)
-                .to_string();
-            let reflected = info
-                .type_id()
-                .and_then(|type_id| registry.get(type_id))
-                .and_then(|registration| registration.data::<ReflectComponent>())
-                .and_then(|component| component.reflect(entity));
-            let value = reflected.map_or_else(
-                || "<cannot expand: reflection is not registered>".into(),
-                |value| format!("{value:#?}"),
-            );
-            components.push((component_name, value));
-        }
-        components.sort_by(|left, right| left.0.cmp(&right.0));
-        for (component_name, value) in components {
-            output.push_str(&format!("  {component_name}:\n"));
-            for line in value.lines() {
-                output.push_str(&format!("    {line}\n"));
-            }
-        }
-    }
-    Ok(output.trim_end().into())
 }

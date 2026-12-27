@@ -7,6 +7,7 @@
 //! 本 crate 只定义"是什么"（数据与协议），不包含任何游戏逻辑或渲染逻辑。
 
 pub mod connection;
+mod display;
 pub mod general;
 pub mod organism;
 
@@ -18,12 +19,12 @@ use bevy::{
 };
 use bevy_replicon::prelude::*;
 use general::{Bounded, GeneralKind, GeneralName};
-use organism::behavioral_brain::{Breathing, Destination, Movement, SpeedIntent};
+use organism::*;
 use serde::{Deserialize, Serialize};
 
 /// 协议版本号。客户端与服务端不一致时 netcode 会拒绝连接。
 /// 修改网络类型（增删组件/消息）后应当变更它。
-pub const PROTOCOL_ID: u64 = 3;
+pub const PROTOCOL_ID: u64 = 7;
 
 /// 服务端监听端口（仅本机教学示例用）。
 pub const PORT: u16 = 5000;
@@ -69,7 +70,23 @@ impl Plugin for BasePlugin {
             .replicate::<GeneralName>()
             .replicate::<GeneralKind>()
             .replicate::<Breathing>()
-            .replicate::<Movement>()
+            .replicate::<Locomotion>()
+            .replicate::<AutonomicRegulation>()
+            .replicate::<Vision>()
+            .replicate::<Hearing>()
+            .replicate::<Interoception>()
+            .replicate::<Memory>()
+            .replicate::<Head>()
+            .replicate::<Torso>()
+            .replicate::<Hands>()
+            .replicate::<Feet>()
+            .replicate::<Circulation>()
+            .replicate::<Metabolism>()
+            .replicate::<Hydration>()
+            .replicate::<Thermoregulation>()
+            .replicate::<Fatigue>()
+            .replicate::<LifeState>()
+            .replicate::<Consciousness>()
             .replicate::<PersonPosition>() // 复制规则：实体上的 PersonPosition 组件
             .replicate::<HumanId>()
             .replicate::<HumanStatus>()
@@ -78,10 +95,68 @@ impl Plugin for BasePlugin {
             .register_type::<GeneralName>()
             .register_type::<GeneralKind>()
             .register_type::<Bounded<u8>>()
+            .register_type::<Bounded<f32>>()
+            .register_type::<BeatsPerMinute>()
+            .register_type::<BreathsPerMinute>()
+            .register_type::<Hertz>()
+            .register_type::<Liters>()
+            .register_type::<DegreesCelsius>()
+            .register_type::<Watts>()
+            .register_type::<MillimolesPerLiter>()
+            .register_type::<Degrees>()
+            .register_type::<Meters>()
+            .register_type::<MetersPerSecond>()
+            .register_type::<Milliliters>()
+            .register_type::<MillimetersOfMercury>()
+            .register_type::<MillilitersPerMinute>()
+            .register_type::<Millimeters>()
+            .register_type::<Newtons>()
+            .register_type::<Percent>()
+            .register_type::<Timestamp>()
             .register_type::<Breathing>()
+            .register_type::<BreathingPhase>()
+            .register_type::<Locomotion>()
+            .register_type::<AutonomicRegulation>()
+            .register_type::<Vision>()
+            .register_type::<Hearing>()
+            .register_type::<Interoception>()
+            .register_type::<Memory>()
+            .register_type::<MemoryEntry>()
+            .register_type::<PerceivedSound>()
+            .register_type::<MemoryTag>()
             .register_type::<Destination>()
             .register_type::<SpeedIntent>()
-            .register_type::<Movement>()
+            .register_type::<Face>()
+            .register_type::<Expression>()
+            .register_type::<Eye>()
+            .register_type::<Eyes>()
+            .register_type::<Ear>()
+            .register_type::<Ears>()
+            .register_type::<Nose>()
+            .register_type::<Mouth>()
+            .register_type::<Hair>()
+            .register_type::<HairColor>()
+            .register_type::<Head>()
+            .register_type::<Heart>()
+            .register_type::<Lung>()
+            .register_type::<Lungs>()
+            .register_type::<Stomach>()
+            .register_type::<Liver>()
+            .register_type::<Kidney>()
+            .register_type::<Kidneys>()
+            .register_type::<Intestines>()
+            .register_type::<Torso>()
+            .register_type::<Hand>()
+            .register_type::<Hands>()
+            .register_type::<Foot>()
+            .register_type::<Feet>()
+            .register_type::<Circulation>()
+            .register_type::<Metabolism>()
+            .register_type::<Hydration>()
+            .register_type::<Thermoregulation>()
+            .register_type::<Fatigue>()
+            .register_type::<LifeState>()
+            .register_type::<Consciousness>()
             .register_type::<PersonPosition>()
             .register_type::<HumanId>()
             .register_type::<HumanStatus>()
@@ -135,4 +210,53 @@ pub struct TouchpadConnection {
     pub certificate_hash: [u8; 32],
     pub socket_index: u8,
     pub protocol_version: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::prelude::AppTypeRegistry;
+    use bevy::state::app::StatesPlugin;
+    use bevy_replicon::shared::replication::rules::ReplicationRules;
+    use std::any::TypeId;
+
+    #[test]
+    fn base_registers_observable_types_without_registering_decisions() {
+        let mut app = App::new();
+        app.add_plugins((StatesPlugin, RepliconPlugins, BasePlugin));
+
+        let entity = app
+            .world_mut()
+            .spawn(Human::new(GeneralName(1), GeneralKind(0)))
+            .id();
+        let registry = app.world().resource::<AppTypeRegistry>().read();
+        assert!(registry.get(TypeId::of::<Breathing>()).is_some());
+        assert!(registry.get(TypeId::of::<Memory>()).is_some());
+        assert!(registry.get(TypeId::of::<Head>()).is_some());
+        assert!(registry.get(TypeId::of::<Ear>()).is_some());
+        assert!(registry.get(TypeId::of::<Ears>()).is_some());
+        assert!(registry.get(TypeId::of::<Eye>()).is_some());
+        assert!(registry.get(TypeId::of::<Lung>()).is_some());
+        assert!(registry.get(TypeId::of::<Kidney>()).is_some());
+
+        let world = app.world();
+        let rules = world.resource::<ReplicationRules>();
+        let decision_id = world.component_id::<Decision>().unwrap();
+        let human = world.entity(entity);
+        assert!(human.contains::<Decision>());
+        for id in human.archetype().iter_components() {
+            let info = world.components().get_info(id).unwrap();
+            let replicated = rules
+                .iter()
+                .any(|rule| rule.components.iter().any(|component| component.id == id));
+            assert_eq!(replicated, id != decision_id, "{}", info.name());
+            if replicated {
+                assert!(
+                    registry.get(info.type_id().unwrap()).is_some(),
+                    "{}",
+                    info.name()
+                );
+            }
+        }
+    }
 }

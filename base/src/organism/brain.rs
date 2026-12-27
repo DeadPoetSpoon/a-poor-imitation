@@ -1,41 +1,43 @@
-// Behavioral Brain
-pub mod behavioral_brain {
-    use bevy::prelude::*;
-    use serde::{Deserialize, Serialize};
+pub mod behavioral_brain;
+pub mod decision_brain;
+pub mod perceptive_brain;
 
-    use crate::general::{Bounded, GeneralKind, GeneralName};
-    #[derive(Component, Serialize, Deserialize, Reflect)]
-    #[reflect(Component)]
-    pub struct Breathing {
-        respiratory_rate: Bounded<u8>,
-        tidal_volume: Bounded<u8>,
-    }
+pub use behavioral_brain::*;
+use bevy::prelude::*;
+pub use decision_brain::*;
+pub use perceptive_brain::*;
 
-    impl Breathing {
-        pub fn new(respiratory_rate: Bounded<u8>, tidal_volume: Bounded<u8>) -> Self {
-            Self {
-                respiratory_rate,
-                tidal_volume,
-            }
-        }
-    }
+#[derive(Bundle, Default)]
+pub struct Brain {
+    pub behavioral: BehavioralBrain,
+    pub perceptive: PerceptiveBrain,
+    pub decision: DecisionBrain,
+}
 
-    #[derive(Serialize, Deserialize, Reflect)]
-    pub enum Destination {
-        Wander,
-        Name(GeneralName),
-        Kind(GeneralKind),
-    }
-    #[derive(Serialize, Deserialize, Reflect)]
-    pub enum SpeedIntent {
-        Accelerate,
-        Keep,
-        Decelerate,
-    }
-    #[derive(Component, Default, Serialize, Deserialize, Reflect)]
-    #[reflect(Component)]
-    pub struct Movement {
-        destination: Option<Destination>,
-        speed_intent: Option<SpeedIntent>,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        HumanId,
+        organism::{Percent, Timestamp},
+    };
+
+    #[test]
+    fn memory_keeps_only_the_newest_entries() {
+        let mut memory = Memory::new(2);
+        let entry = |target| MemoryEntry {
+            target: HumanId(target),
+            tag: MemoryTag::Identity,
+            strength: Percent::default(),
+            timestamp: Timestamp(target),
+        };
+
+        memory.remember(entry(1));
+        memory.remember(entry(2));
+        memory.remember(entry(3));
+
+        assert_eq!(memory.entries.len(), 2);
+        assert_eq!(memory.entries[0].target, HumanId(2));
+        assert_eq!(memory.entries[1].target, HumanId(3));
     }
 }
