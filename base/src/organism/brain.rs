@@ -18,7 +18,7 @@ pub struct Brain {
 mod tests {
     use super::*;
     use crate::{
-        HumanId,
+        ObjectId,
         organism::{Percent, Timestamp},
     };
 
@@ -26,7 +26,7 @@ mod tests {
     fn memory_keeps_only_the_newest_entries() {
         let mut memory = Memory::new(2);
         let entry = |target| MemoryEntry {
-            target: HumanId(target),
+            target: ObjectId(target),
             tag: MemoryTag::Identity,
             strength: Percent::default(),
             timestamp: Timestamp(target),
@@ -37,7 +37,7 @@ mod tests {
         memory.remember(entry(3));
 
         assert_eq!(memory.entries.len(), 2);
-        assert_eq!(memory.entries[0].target, HumanId(2));
-        assert_eq!(memory.entries[1].target, HumanId(3));
+        assert_eq!(memory.entries[0].target, ObjectId(2));
+        assert_eq!(memory.entries[1].target, ObjectId(3));
     }
 }

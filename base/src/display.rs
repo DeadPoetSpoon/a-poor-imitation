@@ -2,7 +2,7 @@
 use std::fmt;
 
 use crate::{
-    HumanId, HumanStatus, PersonPosition,
+    HumanStatus, ObjectId, PersonPosition,
     general::{GeneralKind, GeneralName},
     organism::*,
 };
@@ -61,9 +61,9 @@ impl fmt::Display for MemoryTag {
     }
 }
 
-impl fmt::Display for HumanId {
+impl fmt::Display for ObjectId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Human #{}", self.0)
+        write!(f, "Object #{}", self.0)
     }
 }
 

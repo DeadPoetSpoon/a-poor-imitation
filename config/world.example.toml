@@ -1,0 +1,36 @@
+# 复制到 config/world.toml，从仓库根目录运行。没有证书时先关闭 WebTransport。
+[world]
+name = "A Poor Imitation"
+# 删除 seed 行后，每次启动随机选取种子。
+seed = 123456
+initial_population = 5
+mode = "single"
+
+[time]
+# 每个世界秒的固定模拟步数，独立于速度倍率。
+tick_rate = 64
+speed = 1.0
+paused = false
+
+[network]
+# 回环地址仅供本机访问。手机连接需要使用可从局域网访问的监听地址。
+bind = "127.0.0.1"
+max_connections = 16
+
+[network.udp]
+enabled = true
+port = 5000
+
+[network.webtransport]
+enabled = true
+port = 5001
+# 由用户管理。以下仅为路径示例。
+certificate = "config/certs/server.crt"
+private_key = "config/certs/server.key"
+
+[security]
+# 按现实秒计时，独立于游戏时间。
+pairing_timeout_seconds = 300
+
+[logging]
+level = "info"

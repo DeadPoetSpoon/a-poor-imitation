@@ -4,7 +4,13 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use base::{BasePlugin, PROTOCOL_ID, WorldOverview};
+use base::{
+    BasePlugin, ObjectId, PROTOCOL_ID,
+    connection::ClientKind,
+    general::GeneralName,
+    native::{self, NativeIdentity},
+    protocol::{self, Notice, PlayerView},
+};
 use bevy::{app::ScheduleRunnerPlugin, prelude::*};
 use bevy_replicon::prelude::*;
 use bevy_replicon_renet2::{
@@ -41,6 +47,7 @@ struct PendingConnection {
 struct Session {
     target: Option<ConnectionTarget>,
     pending: Option<PendingConnection>,
+    control: Option<PendingConnection>,
     notice: Option<String>,
     transport_error: Option<String>,
 }
@@ -50,14 +57,28 @@ pub fn run(receiver: mpsc::Receiver<Request>) {
         .add_plugins((
             MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_millis(16))),
             bevy::state::app::StatesPlugin,
-            RepliconPlugins,
+            protocol::plugins(),
             RepliconRenetPlugins,
             BasePlugin,
         ))
+        .add_observer(native::answer)
+        .add_observer(notice)
         .insert_resource(Inbox(Mutex::new(receiver)))
         .init_resource::<Session>()
         .add_systems(Update, (capture_transport_errors, update_console).chain())
         .run();
+}
+
+fn notice(on: On<Notice>, mut session: ResMut<Session>) {
+    let Notice::Message(text) = on.event() else {
+        return;
+    };
+    if let Some(pending) = session.control.take() {
+        let _ = pending.reply.send(Reply {
+            output: Ok(text.clone()),
+            connection: session.target.as_ref().map(ToString::to_string),
+        });
+    }
 }
 
 fn capture_transport_errors(
@@ -65,13 +86,13 @@ fn capture_transport_errors(
     mut session: ResMut<Session>,
 ) {
     for error in errors.read() {
-        if let NetcodeTransportError::IO(error) = error {
-            if matches!(
+        if let NetcodeTransportError::IO(error) = error
+            && matches!(
                 error.kind(),
                 std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
-            ) {
-                continue;
-            }
+            )
+        {
+            continue;
         }
         if session.target.is_some() {
             session.transport_error = Some(error.to_string());
@@ -81,6 +102,15 @@ fn capture_transport_errors(
 
 fn update_console(world: &mut World) {
     update_connection(world);
+    if world
+        .resource::<Session>()
+        .control
+        .as_ref()
+        .is_some_and(|c| c.started.elapsed() > Duration::from_secs(5))
+    {
+        let pending = world.resource_mut::<Session>().control.take().unwrap();
+        respond(world, pending.reply, Err("Command timed out".into()));
+    }
     let request = world.resource::<Inbox>().0.lock().unwrap().try_recv();
     match request {
         Ok(Request::Status(sender)) => {
@@ -88,7 +118,7 @@ fn update_console(world: &mut World) {
             respond(world, sender, Ok(notice.unwrap_or_default()));
         }
         Ok(Request::Execute(command, sender)) => match command {
-            Command::Connect(target) => {
+            Command::Connect(mut target) => {
                 if world.resource::<Session>().target.is_some() {
                     respond(
                         world,
@@ -97,6 +127,17 @@ fn update_console(world: &mut World) {
                     );
                     return;
                 }
+                let identity = match NativeIdentity::load(ClientKind::Console) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        respond(world, sender, Err(e));
+                        return;
+                    }
+                };
+                if target.configured_address {
+                    target.address = identity.address;
+                }
+                world.insert_resource(identity);
                 match make_connection(&target, world.resource::<RepliconChannels>()) {
                     Ok((client, transport)) => {
                         world.insert_resource(client);
@@ -111,11 +152,53 @@ fn update_console(world: &mut World) {
                     Err(error) => respond(world, sender, Err(error)),
                 }
             }
+            Command::Status | Command::List => {
+                let output = match world.query::<&PlayerView>().iter(world).next() {
+                    None => Err("Not connected".into()),
+                    Some(view) if matches!(command, Command::Status) || !view.creator => {
+                        Ok(view.status())
+                    }
+                    Some(_) => {
+                        let mut people: Vec<_> = world
+                            .query::<(&ObjectId, &GeneralName, &base::HumanStatus)>()
+                            .iter(world)
+                            .map(|(id, name, _)| (id.0, name.0.clone()))
+                            .collect();
+                        people.sort();
+                        Ok(people
+                            .into_iter()
+                            .map(|(id, name)| format!("#{id} {name}"))
+                            .collect::<Vec<_>>()
+                            .join("\n"))
+                    }
+                };
+                respond(world, sender, output);
+            }
+            Command::Control(control) => {
+                if world.query::<&PlayerView>().iter(world).next().is_none() {
+                    respond(world, sender, Err("Not connected".into()));
+                    return;
+                }
+                world.resource_mut::<Session>().control = Some(PendingConnection {
+                    started: Instant::now(),
+                    reply: sender,
+                });
+                world.client_trigger(control);
+            }
             Command::Peek { name, mode } => {
                 let output = if world.resource::<Session>().target.is_none() {
                     Err("Not connected. Run connect first.".into())
                 } else {
-                    peek(world, name, mode)
+                    match world.query::<&PlayerView>().iter(world).next() {
+                        Some(view) if !view.creator => {
+                            if view.character.as_ref().is_some_and(|me| me.name == name) {
+                                Ok(view.status())
+                            } else {
+                                Err("No visible person with that name".into())
+                            }
+                        }
+                        _ => peek(world, name, mode),
+                    }
                 };
                 respond(world, sender, output);
             }
@@ -228,7 +311,7 @@ fn update_connection(world: &mut World) {
         return;
     }
     let ready = *world.resource::<State<ClientState>>().get() == ClientState::Connected
-        && world.query::<&WorldOverview>().iter(world).next().is_some();
+        && world.query::<&PlayerView>().iter(world).next().is_some();
     if ready {
         let pending = world.resource_mut::<Session>().pending.take();
         if let Some(pending) = pending {
@@ -243,6 +326,12 @@ fn update_connection(world: &mut World) {
 }
 
 fn close_connection(world: &mut World) {
+    if let Some(p) = world.resource_mut::<Session>().control.take() {
+        let _ = p.reply.send(Reply {
+            output: Err("Disconnected".into()),
+            connection: None,
+        });
+    }
     if let Some(mut transport) = world.get_resource_mut::<NetcodeClientTransport>() {
         transport.disconnect();
     }

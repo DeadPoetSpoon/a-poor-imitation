@@ -2,7 +2,7 @@
 use std::{any::TypeId, fmt::Display};
 
 use base::{
-    HumanId, HumanStatus, PersonPosition,
+    HumanStatus, ObjectId, PersonPosition,
     general::{GeneralKind, GeneralName},
     organism::{
         AutonomicRegulation, Breathing, Circulation, Consciousness, Fatigue, Feet, Hands, Head,
@@ -22,12 +22,19 @@ fn row(label: &str, value: Option<impl Display>) -> String {
     }
 }
 
-pub(crate) fn peek(world: &mut World, name: usize, mode: PeekMode) -> Result<String, String> {
+pub(crate) fn peek(
+    world: &mut World,
+    name: impl ToString,
+    mode: PeekMode,
+) -> Result<String, String> {
+    let name = name.to_string();
     let mut humans: Vec<_> = world
-        .query::<(Entity, &GeneralName, &HumanId)>()
+        .query::<(Entity, &GeneralName, &ObjectId, Option<&GeneralKind>)>()
         .iter(world)
-        .filter(|(_, general_name, _)| general_name.0 == name)
-        .map(|(entity, _, id)| (*id, entity))
+        .filter(|(_, general_name, _, kind)| {
+            general_name.0 == name && kind.is_none_or(|k| *k == GeneralKind::HUMAN)
+        })
+        .map(|(entity, _, id, _)| (*id, entity))
         .collect();
     humans.sort_by_key(|(id, entity)| (id.0, *entity));
     if humans.is_empty() {
@@ -147,7 +154,7 @@ pub(crate) fn peek(world: &mut World, name: usize, mode: PeekMode) -> Result<Str
 // 仅对尚无专用展示的复制组件使用反射，跳过私有组件及客户端内部状态。
 fn append_other(world: &World, human: EntityRef<'_>, lines: &mut Vec<String>) {
     let displayed = [
-        TypeId::of::<HumanId>(),
+        TypeId::of::<ObjectId>(),
         TypeId::of::<GeneralName>(),
         TypeId::of::<GeneralKind>(),
         TypeId::of::<PersonPosition>(),
@@ -222,8 +229,8 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                Human::new(GeneralName(1), GeneralKind(0)),
-                HumanId(1),
+                Human::new(GeneralName("1".into()), GeneralKind(0)),
+                ObjectId(1),
                 PersonPosition(Vec2::new(-120.0, 0.0)),
                 HumanStatus::default(),
             ))
@@ -235,7 +242,7 @@ mod tests {
     fn summary_and_full_group_the_default_snapshot() {
         let (mut app, _) = app_with_human();
         let world = app.world_mut();
-        let header = "Human #1
+        let header = "Object #1
   Name         1
   Kind         0
   Position     (-120.00, 0.00)
@@ -328,7 +335,7 @@ mod tests {
             .unwrap()
             .perceived_sounds
             .push(PerceivedSound {
-                source: Some(HumanId(3)),
+                source: Some(ObjectId(3)),
                 loudness: Percent::new(25.0),
                 focused: true,
             });
@@ -336,7 +343,7 @@ mod tests {
             .get_mut::<Vision>()
             .unwrap()
             .visible_targets
-            .push(HumanId(2));
+            .push(ObjectId(2));
         human.remove::<Torso>();
 
         let summary = peek(world, 1, PeekMode::Summary).unwrap();
@@ -348,8 +355,8 @@ mod tests {
             "Reserve 100%",
             "Hunger 12%",
             "500 mL · Exhaling",
-            "Visible Human #2 · Focus none",
-            "1 sound\n    #1         Human #3 · Loudness 25% · Focused",
+            "Visible Object #2 · Focus none",
+            "1 sound\n    #1         Object #3 · Loudness 25% · Focused",
         ] {
             assert!(full.contains(value), "{value} missing from {full}");
         }
@@ -367,7 +374,7 @@ mod tests {
             (3, MemoryTag::Location, 60.0, 135),
         ] {
             memory.remember(MemoryEntry {
-                target: HumanId(target),
+                target: ObjectId(target),
                 tag,
                 strength: Percent::new(strength),
                 timestamp: Timestamp(time),
@@ -389,8 +396,8 @@ mod tests {
         assert!(full.contains("Direction (0.00, 0.00) · Speed 0 m/s"));
         assert!(full.contains(
             "  Memory       2 / 32
-    #1         Human #2 · Sound · Strength 85% · Time 120
-    #2         Human #3 · Location · Strength 60% · Time 135"
+    #1         Object #2 · Sound · Strength 85% · Time 120
+    #2         Object #3 · Location · Strength 60% · Time 135"
         ));
         world.entity_mut(entity).insert(Locomotion {
             direction: Vec2::new(-0.5, 0.75),
@@ -407,15 +414,17 @@ mod tests {
     fn sorts_matches_and_marks_missing_data_without_inventing_defaults() {
         let (mut app, _) = app_with_human();
         let world = app.world_mut();
-        world.spawn((GeneralName(1), HumanId(0)));
-        world.spawn((GeneralName(2), HumanId(9)));
+        world.spawn((GeneralName("1".into()), ObjectId(0)));
+        world.spawn((GeneralName("2".into()), ObjectId(9)));
+        world.spawn((GeneralName("1".into()), ObjectId(42), GeneralKind(1)));
         for mode in [PeekMode::Summary, PeekMode::Full] {
             let result = peek(world, 1, mode).unwrap();
-            assert!(result.starts_with("Human #0\n  Name         1\n  Kind         --"));
+            assert!(result.starts_with("Object #0\n  Name         1\n  Kind         --"));
             assert!(result.contains("Status       --\n  Owner        --"));
             assert!(result.contains("Memory       --"));
-            assert!(result.contains("\n\nHuman #1\n"));
-            assert!(!result.contains("Human #9"));
+            assert!(result.contains("\n\nObject #1\n"));
+            assert!(!result.contains("Object #42"));
+            assert!(!result.contains("Object #9"));
             assert_eq!(
                 peek(world, 99, mode).unwrap_err(),
                 "No Human with GeneralName 99."

@@ -9,7 +9,10 @@
 pub mod connection;
 mod display;
 pub mod general;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
 pub mod organism;
+pub mod protocol;
 
 pub use organism::Human;
 
@@ -24,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 /// 协议版本号。客户端与服务端不一致时 netcode 会拒绝连接。
 /// 修改网络类型（增删组件/消息）后应当变更它。
-pub const PROTOCOL_ID: u64 = 7;
+pub const PROTOCOL_ID: u64 = 8;
 
 /// 服务端监听端口（仅本机教学示例用）。
 pub const PORT: u16 = 5000;
@@ -66,6 +69,7 @@ pub struct BasePlugin;
 
 impl Plugin for BasePlugin {
     fn build(&self, app: &mut App) {
+        protocol::register(app);
         app // 注册顺序两侧必须一致！
             .replicate::<GeneralName>()
             .replicate::<GeneralKind>()
@@ -88,7 +92,7 @@ impl Plugin for BasePlugin {
             .replicate::<LifeState>()
             .replicate::<Consciousness>()
             .replicate::<PersonPosition>() // 复制规则：实体上的 PersonPosition 组件
-            .replicate::<HumanId>()
+            .replicate::<ObjectId>()
             .replicate::<HumanStatus>()
             .replicate::<WorldOverview>()
             .add_client_event::<MoveDirection>(Channel::Ordered)
@@ -158,7 +162,7 @@ impl Plugin for BasePlugin {
             .register_type::<LifeState>()
             .register_type::<Consciousness>()
             .register_type::<PersonPosition>()
-            .register_type::<HumanId>()
+            .register_type::<ObjectId>()
             .register_type::<HumanStatus>()
             .register_type::<WorldOverview>();
     }
@@ -177,12 +181,15 @@ pub struct PersonPosition(pub Vec2);
 /// `Event`：通过 `commands.client_trigger(...)` 发送，
 /// 服务端以 `FromClient<MoveDirection>` 的形式收到（含发送者身份）。
 /// `Channel::Ordered`：可靠有序，保证输入不丢、不乱序。
-#[derive(Event, Serialize, Deserialize, Debug, Deref)]
-pub struct MoveDirection(pub Vec2);
+#[derive(Event, Serialize, Deserialize, Debug)]
+pub struct MoveDirection {
+    pub direction: Vec2,
+    pub epoch: u64,
+}
 
 #[derive(Component, Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-pub struct HumanId(pub u64);
+pub struct ObjectId(pub u64);
 
 #[derive(
     Component, Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq, Reflect,
@@ -227,7 +234,7 @@ mod tests {
 
         let entity = app
             .world_mut()
-            .spawn(Human::new(GeneralName(1), GeneralKind(0)))
+            .spawn(Human::new(GeneralName("1".into()), GeneralKind(0)))
             .id();
         let registry = app.world().resource::<AppTypeRegistry>().read();
         assert!(registry.get(TypeId::of::<Breathing>()).is_some());

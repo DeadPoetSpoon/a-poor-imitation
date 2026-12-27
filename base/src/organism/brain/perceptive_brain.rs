@@ -1,5 +1,5 @@
 //! 感知结果和记忆。感官的物理能力由各自的器官保存。
-use crate::{HumanId, organism::units::*};
+use crate::{ObjectId, organism::units::*};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -14,8 +14,8 @@ pub struct PerceptiveBrain {
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
 #[reflect(Component)]
 pub struct Vision {
-    pub visible_targets: Vec<HumanId>,
-    pub focused_target: Option<HumanId>,
+    pub visible_targets: Vec<ObjectId>,
+    pub focused_target: Option<ObjectId>,
     pub perceived_brightness: Percent,
 }
 
@@ -32,7 +32,7 @@ impl Default for Vision {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
 pub struct PerceivedSound {
     /// 未辨认出人物来源的声音保留为 None。
-    pub source: Option<HumanId>,
+    pub source: Option<ObjectId>,
     pub loudness: Percent,
     pub focused: bool,
 }
@@ -82,7 +82,7 @@ pub enum MemoryTag {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Reflect)]
 pub struct MemoryEntry {
-    pub target: HumanId,
+    pub target: ObjectId,
     pub tag: MemoryTag,
     pub strength: Percent,
     pub timestamp: Timestamp,

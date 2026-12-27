@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn ears_preserve_independent_health_in_head_snapshots() {
-        let mut human = Human::new(GeneralName(1), GeneralKind(0));
+        let mut human = Human::new(GeneralName("1".into()), GeneralKind(0));
         human.body.head.ears.left.condition = Percent::new(65.0);
         let encoded = serde_json::to_string(&human.body.head).unwrap();
         let head: Head = serde_json::from_str(&encoded).unwrap();
@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn paired_parts_round_trip_independently() {
-        let mut human = Human::new(GeneralName(1), GeneralKind(0));
+        let mut human = Human::new(GeneralName("1".into()), GeneralKind(0));
         human.body.head.eyes.left.acuity = Percent::new(70.0);
         human.body.torso.lungs.right.capacity = Milliliters::new(2450.0);
         human.body.torso.kidneys.left.filtration_rate = MillilitersPerMinute::new(42.0);
@@ -111,9 +111,9 @@ mod tests {
 
     #[test]
     fn new_human_contains_the_complete_default_model() {
-        let human = Human::new(GeneralName(7), GeneralKind(3));
+        let human = Human::new(GeneralName("7".into()), GeneralKind(3));
 
-        assert_eq!(human.name, GeneralName(7));
+        assert_eq!(human.name, GeneralName("7".into()));
         assert_eq!(human.kind, GeneralKind(3));
         assert_eq!(
             human.brain.behavioral.breathing.respiratory_rate.value(),

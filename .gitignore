@@ -12,3 +12,7 @@ docs/public
 
 # Local development handbook
 /dev/
+
+# Local runtime settings and identity material. Only commit examples.
+/config/*
+!/config/*.example.toml

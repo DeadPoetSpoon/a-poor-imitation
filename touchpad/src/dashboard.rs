@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use base::{HumanId, HumanStatus, PersonPosition, WorldOverview, general::GeneralName};
+use base::{HumanStatus, ObjectId, PersonPosition, WorldOverview, general::GeneralName};
 use bevy::{
     input::mouse::{MouseScrollUnit, MouseWheel},
     prelude::*,
@@ -41,6 +41,7 @@ pub(crate) struct Dashboard {
     pub(crate) started_at: f64,
     pub(crate) fitted: bool,
     pub(crate) reconnect: bool,
+    pub(crate) pair_again: bool,
 }
 
 impl Default for Dashboard {
@@ -55,6 +56,7 @@ impl Default for Dashboard {
             started_at: 0.0,
             fitted: false,
             reconnect: true,
+            pair_again: false,
         }
     }
 }
@@ -138,6 +140,10 @@ enum Action {
     ZoomIn,
     ZoomOut,
     Reconnect,
+    Pair,
+    TogglePause,
+    Slower,
+    Faster,
     Select(u64),
 }
 
@@ -323,6 +329,10 @@ fn setup_ui(mut commands: Commands) {
     button(&mut commands, controls, "+", Action::ZoomIn);
     button(&mut commands, controls, "-", Action::ZoomOut);
     button(&mut commands, controls, "Reconnect", Action::Reconnect);
+    button(&mut commands, controls, "Pair again", Action::Pair);
+    button(&mut commands, controls, "Pause / Run", Action::TogglePause);
+    button(&mut commands, controls, "½×", Action::Slower);
+    button(&mut commands, controls, "2×", Action::Faster);
     let list = commands
         .spawn((
             Node {
@@ -348,7 +358,7 @@ fn setup_ui(mut commands: Commands) {
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("Drag to pan / Scroll or pinch to zoom / Tap to inspect / Read-only"),
+                Text::new("Drag to pan / Scroll or pinch to zoom / Tap to inspect"),
                 TextFont::from_font_size(12.0),
                 TextColor(MUTED),
             ));
@@ -368,6 +378,8 @@ fn setup_ui(mut commands: Commands) {
 }
 
 fn handle_buttons(
+    mut commands: Commands,
+    view: Query<&base::protocol::PlayerView>,
     buttons: Query<(&Interaction, &Action), Changed<Interaction>>,
     mut colors: Query<(&Interaction, &Action, &mut BackgroundColor)>,
     mut dashboard: ResMut<Dashboard>,
@@ -387,8 +399,23 @@ fn handle_buttons(
                 let center = map.rect.center();
                 map.zoom_at(0.8, center);
             }
-            Action::Reconnect => {
+            Action::TogglePause | Action::Faster | Action::Slower => {
+                use base::protocol::Control;
+                if let Ok(v) = view.single()
+                    && dashboard.phase == Phase::Connected
+                {
+                    let control = match action {
+                        Action::Faster => Control::Speed(v.speed * 2.),
+                        Action::Slower => Control::Speed(v.speed * 0.5),
+                        _ if v.paused => Control::Resume,
+                        _ => Control::Pause,
+                    };
+                    commands.client_trigger(control);
+                }
+            }
+            Action::Reconnect | Action::Pair => {
                 if !matches!(dashboard.phase, Phase::Loading | Phase::Connecting) {
+                    dashboard.pair_again = matches!(action, Action::Pair);
                     dashboard.reconnect = true;
                 }
             }
@@ -409,8 +436,9 @@ fn handle_buttons(
 
 fn capture_world(
     state: Res<State<ClientState>>,
-    people: Query<(&HumanId, &GeneralName, &PersonPosition, &HumanStatus)>,
+    people: Query<(&ObjectId, &GeneralName, &PersonPosition, &HumanStatus)>,
     overview: Query<&WorldOverview>,
+    view: Query<&base::protocol::PlayerView>,
     mut dashboard: ResMut<Dashboard>,
 ) {
     if dashboard.phase != Phase::Connected || *state.get() != ClientState::Connected {
@@ -425,6 +453,20 @@ fn capture_world(
             status: *status,
         })
         .collect();
+    if let Ok(view) = view.single()
+        && !view.creator
+        && let Some(me) = &view.character
+    {
+        dashboard.humans.push(HumanView {
+            id: me.id.0,
+            name: me.name.clone(),
+            position: me.position,
+            status: HumanStatus {
+                moving: me.moving,
+                owner: None,
+            },
+        });
+    }
     dashboard.humans.sort_by_key(|human| human.id);
     if let Some(overview) = overview.iter().next() {
         dashboard.overview = *overview;
@@ -757,6 +799,7 @@ fn draw_map(mut gizmos: Gizmos, map: Res<MapView>, dashboard: Res<Dashboard>) {
 
 fn update_text(
     dashboard: Res<Dashboard>,
+    view: Query<&base::protocol::PlayerView>,
     mut texts: Query<(&DashboardText, &mut Text, &mut TextColor)>,
 ) {
     for (kind, mut text, mut color) in &mut texts {
@@ -768,6 +811,9 @@ fn update_text(
                     MUTED
                 };
                 dashboard.message.clone()
+            }
+            DashboardText::Counts if !view.single().is_ok_and(|v| v.creator) => {
+                "Personal view / approximate position".into()
             }
             DashboardText::Counts => format!(
                 "{} humans   /   {} clients   /   {} players   /   {} dashboards   /   {} consoles{}",
@@ -793,22 +839,34 @@ fn update_text(
                 let Some(human) = dashboard.humans.iter().find(|human| human.id == *id) else {
                     continue;
                 };
-                format!(
-                    "{}  /  {}\nPosition  {:.1}, {:.1}\nOwner  {}",
-                    human.name,
-                    if human.status.moving {
-                        "MOVING"
-                    } else {
-                        "IDLE"
-                    },
-                    human.position.x,
-                    human.position.y,
-                    human
-                        .status
-                        .owner
-                        .map(|id| id.to_string())
-                        .unwrap_or_else(|| "Unassigned".into())
-                )
+                if !view.single().is_ok_and(|v| v.creator) {
+                    format!(
+                        "{} / You / {}",
+                        human.name,
+                        if human.status.moving {
+                            "MOVING"
+                        } else {
+                            "IDLE"
+                        }
+                    )
+                } else {
+                    format!(
+                        "{}  /  {}\nPosition  {:.1}, {:.1}\nOwner  {}",
+                        human.name,
+                        if human.status.moving {
+                            "MOVING"
+                        } else {
+                            "IDLE"
+                        },
+                        human.position.x,
+                        human.position.y,
+                        human
+                            .status
+                            .owner
+                            .map(|id| id.to_string())
+                            .unwrap_or_else(|| "Unassigned".into())
+                    )
+                }
             }
         };
         if text.0 != value {

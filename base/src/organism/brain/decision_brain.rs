@@ -1,6 +1,6 @@
 //! 仅存在于服务端的主动意图。
 use crate::{
-    HumanId,
+    ObjectId,
     general::{GeneralKind, GeneralName},
 };
 use bevy::prelude::*;
@@ -32,5 +32,5 @@ pub struct Decision {
     pub destination: Option<Destination>,
     pub speed_intent: Option<SpeedIntent>,
     pub hold_breath: bool,
-    pub attention_target: Option<HumanId>,
+    pub attention_target: Option<ObjectId>,
 }

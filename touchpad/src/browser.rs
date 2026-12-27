@@ -8,6 +8,7 @@ use base::{
     BasePlugin, PROTOCOL_ID, TouchpadConnection, WorldOverview,
     connection::{ClientIdentity, ClientKind, DEFAULT_USERNAME},
     log_plugin,
+    protocol::{self, Challenge, Login, Notice, PlayerView, Proof},
 };
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -29,6 +30,79 @@ type FetchResult = (u64, std::result::Result<TouchpadConnection, String>);
 #[derive(Resource, Default)]
 struct FetchInbox(Arc<Mutex<Vec<FetchResult>>>);
 
+#[derive(Resource, Default)]
+struct Device {
+    storage_key: String,
+    persistence_error: bool,
+    proof: Option<Proof>,
+}
+
+impl Device {
+    // 先询问配对码，再连接。原生浏览器对话框会暂停 WASM 的网络轮询。
+    fn prepare(address: &str, force_pair: bool) -> Result<Self, String> {
+        let window = web_sys::window().ok_or("No browser window")?;
+        let storage_key = format!("api.device.{address}");
+        let saved = window
+            .local_storage()
+            .ok()
+            .flatten()
+            .and_then(|store| store.get_item(&storage_key).ok().flatten())
+            .and_then(|text| serde_json::from_str::<[u8; 32]>(&text).ok());
+        let proof = if let Some(token) = saved.filter(|_| !force_pair) {
+            Proof::Device(token)
+        } else {
+            let code = window
+                .prompt_with_message("Enter a pairing code from Observer (F2) or Console (pair)")
+                .ok()
+                .flatten()
+                .filter(|v| !v.trim().is_empty())
+                .ok_or("Pairing cancelled. Select Reconnect to try again.")?;
+            Proof::Pair(code.trim().into())
+        };
+        Ok(Self {
+            storage_key,
+            proof: Some(proof),
+            ..default()
+        })
+    }
+}
+
+fn challenge(
+    _: On<Challenge>,
+    mut commands: Commands,
+    mut device: ResMut<Device>,
+    protocol: Res<ProtocolHash>,
+) {
+    if let Some(proof) = device.proof.take() {
+        commands.client_trigger(Login {
+            protocol: *protocol,
+            proof,
+        });
+    }
+}
+
+fn notice(on: On<Notice>, mut device: ResMut<Device>, mut dashboard: ResMut<Dashboard>) {
+    let store = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+    match on.event() {
+        Notice::Paired(token) => {
+            device.persistence_error = store
+                .and_then(|s| {
+                    s.set_item(&device.storage_key, &serde_json::to_string(token).ok()?)
+                        .ok()
+                })
+                .is_none();
+        }
+        Notice::Rejected => {
+            if let Some(s) = store {
+                let _ = s.remove_item(&device.storage_key);
+            }
+            dashboard.phase = Phase::Failed;
+            dashboard.message = "Verification failed. Select Reconnect to pair again.".into();
+        }
+        Notice::Message(text) => dashboard.message = text.clone(),
+    }
+}
+
 pub fn run() {
     let mut app = App::new();
     app.add_plugins((
@@ -41,12 +115,15 @@ pub fn run() {
             }),
             ..default()
         }),
-        RepliconPlugins,
+        protocol::plugins(),
         RepliconRenetPlugins,
         BasePlugin,
     ))
     .insert_resource(ClearColor(Color::srgb(0.025, 0.043, 0.065)))
     .init_resource::<FetchInbox>()
+    .init_resource::<Device>()
+    .add_observer(challenge)
+    .add_observer(notice)
     .add_systems(
         Update,
         update_connection.in_set(DashboardSystems::Connection),
@@ -68,7 +145,7 @@ async fn fetch_configuration() -> std::result::Result<TouchpadConnection, String
         .map_err(js_error)?;
     if !response.ok() {
         return Err(format!(
-            "Cannot load connection.json (HTTP {}). Start world with --webtransport, then rebuild Trunk.",
+            "Cannot load connection.json (HTTP {}). Check the user-managed WebTransport configuration.",
             response.status()
         ));
     }
@@ -82,8 +159,8 @@ async fn fetch_configuration() -> std::result::Result<TouchpadConnection, String
     if config.protocol_version != PROTOCOL_ID {
         return Err("Protocol mismatch. Rebuild world, observer, and touchpad together.".into());
     }
-    if config.socket_index != 1 {
-        return Err("Invalid dashboard socket index; expected 1".into());
+    if config.socket_index > 1 {
+        return Err("Invalid dashboard socket index; expected 0 or 1".into());
     }
     let address: SocketAddr = config
         .address
@@ -153,7 +230,9 @@ fn make_connection(
 fn update_connection(world: &mut World) {
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     if world.resource::<Dashboard>().reconnect {
-        world.remove_resource::<NetcodeClientTransport>();
+        if let Some(mut transport) = world.remove_resource::<NetcodeClientTransport>() {
+            transport.disconnect();
+        }
         world.remove_resource::<RenetClient>();
         world
             .resource_mut::<NextState<ClientState>>()
@@ -201,8 +280,11 @@ fn update_connection(world: &mut World) {
         if generation == world.resource::<Dashboard>().generation
             && world.resource::<Dashboard>().phase == Phase::Loading
         {
-            let connection = result
-                .and_then(|config| make_connection(&config, world.resource::<RepliconChannels>()));
+            let connection = result.and_then(|config| {
+                let force_pair = std::mem::take(&mut world.resource_mut::<Dashboard>().pair_again);
+                *world.resource_mut::<Device>() = Device::prepare(&config.address, force_pair)?;
+                make_connection(&config, world.resource::<RepliconChannels>())
+            });
             match connection {
                 Ok((client, transport)) => {
                     world.insert_resource(client);
@@ -227,18 +309,37 @@ fn update_connection(world: &mut World) {
         .get_resource::<RenetClient>()
         .is_some_and(|client| client.is_disconnected());
     let phase = world.resource::<Dashboard>().phase;
-    if connected && matches!(phase, Phase::Connecting | Phase::Connected) {
+    let status = world
+        .query::<&PlayerView>()
+        .iter(world)
+        .next()
+        .map(PlayerView::status);
+    if connected
+        && let Some(status) = status
+        && matches!(phase, Phase::Connecting | Phase::Connected)
+    {
+        let suffix = if world.resource::<Device>().persistence_error {
+            " (device could not be saved)"
+        } else {
+            ""
+        };
         let mut dashboard = world.resource_mut::<Dashboard>();
         dashboard.phase = Phase::Connected;
-        dashboard.message = "Connected / Live world data / WebTransport".into();
+        dashboard.message = format!("{status}{suffix}");
     } else if disconnected && matches!(phase, Phase::Connected | Phase::Connecting) {
         let mut dashboard = world.resource_mut::<Dashboard>();
+        dashboard.humans.clear();
+        dashboard.overview = default();
+        dashboard.selected = None;
         dashboard.phase = Phase::Disconnected;
-        dashboard.message = "Disconnected / Displayed data is stale. Restart world / rebuild Trunk if needed, then reconnect.".into();
+        dashboard.message =
+            "Disconnected. Reconnect or use Pair again for a revoked device.".into();
     } else if matches!(phase, Phase::Loading | Phase::Connecting)
-        && now - world.resource::<Dashboard>().started_at > 15.0
+        && now - world.resource::<Dashboard>().started_at > 90.0
     {
-        world.remove_resource::<NetcodeClientTransport>();
+        if let Some(mut transport) = world.remove_resource::<NetcodeClientTransport>() {
+            transport.disconnect();
+        }
         world.remove_resource::<RenetClient>();
         world
             .resource_mut::<NextState<ClientState>>()

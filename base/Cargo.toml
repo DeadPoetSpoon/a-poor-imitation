@@ -12,5 +12,9 @@ bevy = { workspace = true, features = ["serialize", "bevy_log"] }
 bevy_replicon = { workspace = true }
 serde = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+toml = "1"
+ring = "0.17"
+
 [dev-dependencies]
 serde_json = "1"

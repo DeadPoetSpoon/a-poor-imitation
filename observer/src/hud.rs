@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use base::{HumanId, HumanStatus, PORT, PersonPosition, WorldOverview, general::GeneralName};
+use base::{native::NativeIdentity, protocol::PlayerView};
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
     time::common_conditions::on_real_timer,
 };
 use bevy_replicon::prelude::*;
-use bevy_replicon_renet2::{netcode::NetcodeClientTransport, renet2::RenetClient};
+use bevy_replicon_renet2::renet2::RenetClient;
 
 pub(super) struct HudPlugin;
 
@@ -53,9 +53,9 @@ fn update_hud(
     diagnostics: Res<DiagnosticsStore>,
     state: Res<State<ClientState>>,
     client: Option<Res<RenetClient>>,
-    transport: Option<Res<NetcodeClientTransport>>,
-    people: Query<(&GeneralName, &PersonPosition, Option<&HumanStatus>), With<HumanId>>,
-    overview: Query<&WorldOverview>,
+    native: Res<NativeIdentity>,
+    view: Query<&PlayerView>,
+    (feedback, time): (Res<super::Feedback>, Res<Time<Real>>),
     mut text: Single<&mut Text, With<HudText>>,
 ) {
     let fps = diagnostics
@@ -83,48 +83,21 @@ fn update_hud(
                 )
             },
         );
-    let client_id = transport.as_ref().map(|transport| transport.client_id());
-    let identity = client_id.map_or_else(|| "--".into(), |id| id.to_string());
-    let character = if connected {
-        people
-            .iter()
-            .find(|(_, _, status)| {
-                status.is_some_and(|status| status.owner.is_some() && status.owner == client_id)
-            })
-            .map_or_else(
-                || "You: Spectator / awaiting assignment".into(),
-                |(name, position, _)| {
-                    format!(
-                        "You: {} | X: {:.1} Y: {:.1}",
-                        name.0, position.x, position.y,
-                    )
-                },
-            )
+    let status = if connected {
+        view.single()
+            .map(PlayerView::status)
+            .unwrap_or_else(|_| "Verifying identity...".into())
     } else {
-        "You: --".into()
+        "Waiting for connection | R: retry when disconnected".into()
     };
-    let world = overview.single().ok().filter(|_| connected).map_or_else(
-        || "Online: -- | Players: -- | Dashboards: -- | Consoles: --".into(),
-        |overview| {
-            format!(
-                "Online: {} | Players: {} | Dashboards: {} | Consoles: {}",
-                overview.total_connections,
-                overview.player_connections,
-                overview.dashboard_connections,
-                overview.console_connections,
-            )
-        },
-    );
-
+    let message = if time.elapsed_secs_f64() < feedback.until {
+        &feedback.text
+    } else {
+        ""
+    };
     text.0 = format!(
-        "FPS: {fps} | Frame: {frame_time} ms\n\
-         {:?} | 127.0.0.1:{PORT}\n\
-         {network}\n\
-         Client: {identity}\n\
-         {world}\n\
-         Humans: {} | {character}\n\
-         WASD: Move",
+        "FPS: {fps} | Frame: {frame_time} ms | {:?} {}\n{network}\n{status}\nEnter: join | WASD: move | P: pause/resume\n1/2/3: 0.5x / 1x / 2x | F2: pair\n{message}",
         state.get(),
-        if connected { people.iter().count() } else { 0 },
+        native.address
     );
 }

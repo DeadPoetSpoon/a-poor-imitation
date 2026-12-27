@@ -12,6 +12,6 @@ fn main() {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     println!(
-        "touchpad runs in a browser. Start world with --webtransport, then run `trunk serve` in touchpad/. See touchpad/README.md."
+        "touchpad runs in a browser. Configure WebTransport in config/world.toml, then run `trunk serve` in touchpad/. See world/README.md."
     );
 }
